@@ -53,8 +53,10 @@ static int extmeta_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2)
 				deadbeef->pl_lock();
 				ddb_playItem_t **items;
 				size_t item_count = deadbeef->plt_get_items(plt,&items);
+				printf("Count: %i",item_count);
 				for(size_t j=0; j<item_count; j++){
 					deadbeef->pl_set_meta_int(items[j],":rating",3);
+				    deadbeef->pl_item_unref(items[j]);
 				}
 				free(items);
 				deadbeef->pl_unlock();
@@ -66,6 +68,9 @@ static int extmeta_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2)
 	return 0;
 }
 
+static DB_plugin_action_t *extmeta_get_actions(DB_playItem_t *it){
+	return NULL;
+}
 static DB_misc_t plugin = {
 	.plugin.api_vmajor = DB_API_VERSION_MAJOR,
 	.plugin.api_vminor = DB_API_VERSION_MINOR,
@@ -79,10 +84,10 @@ static DB_misc_t plugin = {
 	.plugin.start = extmeta_start,
 	.plugin.stop = extmeta_stop,
 	.plugin.message = extmeta_message,
-	//.plugin.get_actions = extmeta_get_actions,
+	.plugin.get_actions = extmeta_get_actions,
 };
 
-DB_plugin_t *extmeta_load(DB_functions_t *api){
+DB_plugin_t *ddb_extmeta_load(DB_functions_t *api){
 	deadbeef = api;
 	return DB_PLUGIN(&plugin);
 }
