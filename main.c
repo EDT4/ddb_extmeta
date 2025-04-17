@@ -1,47 +1,70 @@
 #include <deadbeef/deadbeef.h>
+#include <sqlite3.h>
 #include <string.h>
 #include <stdlib.h>
 
 static DB_functions_t *deadbeef;
 static DB_misc_t plugin;
 
-int fileadded_listener_id;
+static int fileadded_listener_id = 0; //A valid id is positive as seen by playlist.c/listen_file_added.
+static sqlite3 *db = NULL;
+static sqlite3_stmt *rating_stmt = NULL;
+
+int fetch_track_tags(ddb_playItem_t *item){
+	const char *uri = deadbeef->pl_find_meta(item,":URI");
+	if(!uri){
+		printf("Error finding URI on track.");
+		return 1;
+	}
+	sqlite3_bind_text(rating_stmt,1,uri,strlen(uri),SQLITE_STATIC);
+	int ret = sqlite3_step(rating_stmt);
+	switch(ret){
+		case SQLITE_ROW:
+			deadbeef->pl_set_meta_int(item,":rating",sqlite3_column_int(rating_stmt,0));
+			break;
+		case SQLITE_DONE:
+			deadbeef->pl_delete_meta(item,":rating");
+			break;
+		default:
+			printf("Error when stepping (%i): %s\n",ret,uri);
+	}
+	sqlite3_reset(rating_stmt);
+	return 0;
+}
 
 int extmeta_add_file_info(ddb_fileadd_data_t *data, void *user_data){
 	if(data->visibility == 0){
 		deadbeef->pl_lock();
-		//const char *fname = deadbeef->pl_find_meta(data->track, ":URI");
-		deadbeef->pl_set_meta_int(data->track, ":rating",2);
+		fetch_track_tags(data->track);
 		deadbeef->pl_unlock();
 	}
 	return 0;
 }
 
 static int extmeta_start(void){
-	//ddb_playlist_t *(*plt_get_curr) (void);
-	//ddb_playlist_t *(*plt_get_for_idx) (int idx);
-	//int (*plt_get_count) (void);
-	//size_t (*plt_get_items) (ddb_playlist_t *plt, ddb_playItem_t ***out_items);
-	//DB_EV_PLAYLISTSWITCHED
+	//if(sqlite3_open(":memory:",&db) != SQLITE_OK){
+	if(sqlite3_open("test.sqlite",&db) != SQLITE_OK){
+		printf("Error opening database: %s\n",sqlite3_errmsg(db));
+		return 1;
+	}
+	if(sqlite3_exec(db,"CREATE TABLE IF NOT EXISTS Rating(name TEXT,rating INT);CREATE UNIQUE INDEX IF NOT EXISTS 'key' ON 'Rating' ('name');",0,0,NULL) != SQLITE_OK){
+		printf("Error creating database: %s\n",sqlite3_errmsg(db));
+		return 1;
+	}
+	if(sqlite3_prepare_v3(db,"SELECT rating FROM Rating WHERE name = ?",-1,SQLITE_PREPARE_PERSISTENT,&rating_stmt,NULL) != SQLITE_OK){
+		//In this case, rating_stmt becomes NULL.
+		printf("Error preparing statement for database: %s\n",sqlite3_errmsg(db));
+		return 1;
+	}
 
-	//int plt_count = deadbeef->plt_get_count();
-	//for(int i=0; i<plt_count; i+=1){
-	//	ddb_playlist_t *plt = deadbeef->plt_get_for_idx(i);
-	//	ddb_playItem_t **items;
-	//	size_t item_count = deadbeef->plt_get_items(plt,&items);
-	//	for(size_t j=0; j<item_count; j++){
-	//		deadbeef->pl_set_meta_int(items[j],":rating", 3);
-	//	}
-	//	free(items);
-	//	deadbeef->plt_unref(plt);
-	//}
-
-	fileadded_listener_id = deadbeef->listen_file_added(extmeta_add_file_info, NULL);
+	fileadded_listener_id = deadbeef->listen_file_added(extmeta_add_file_info,NULL);
 	return 0;
 }
 
 static int extmeta_stop(void){
-	deadbeef->unlisten_file_added(fileadded_listener_id);
+	if(fileadded_listener_id) deadbeef->unlisten_file_added(fileadded_listener_id); //Valid id is positive.
+	sqlite3_finalize(rating_stmt); //No-op if NULL.
+	sqlite3_close(db); //db should always be closed even if an error occurred. NULL db is no-op.
 	return 0;
 }
 
@@ -53,14 +76,15 @@ static int extmeta_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2)
 				deadbeef->pl_lock();
 				ddb_playItem_t **items;
 				size_t item_count = deadbeef->plt_get_items(plt,&items);
-				printf("Count: %i",item_count);
-				for(size_t j=0; j<item_count; j++){
-					deadbeef->pl_set_meta_int(items[j],":rating",3);
-				    deadbeef->pl_item_unref(items[j]);
+				if(items){
+					for(size_t j=0; j<item_count; j++){
+						fetch_track_tags(items[j]); //TODO: Performance
+						deadbeef->pl_item_unref(items[j]);
+					}
+					if(item_count > 0) free(items);
 				}
-				free(items);
-				deadbeef->pl_unlock();
 				deadbeef->plt_unref(plt);
+				deadbeef->pl_unlock();
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
 			}
 			}break;
