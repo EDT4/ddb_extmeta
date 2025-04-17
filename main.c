@@ -20,11 +20,14 @@ static sqlite3_stmt *rating_set_stmt = NULL;
  * @return 0 if successful.
  */
 static int update_track_tags(ddb_playItem_t *item,int rating){
-	const char *uri = deadbeef->pl_find_meta(item,":URI"); //TODO: should probably also include the subtrack
+	const char *uri = deadbeef->pl_find_meta(item,":URI");
 	if(!uri){fprintf(stderr,"Error finding URI on track.");return 1;}
+	const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
+	if(!subtrack){fprintf(stderr,"Error finding subtrack on track.");return 1;}
 
 	sqlite3_bind_text(rating_set_stmt,1,uri,strlen(uri),SQLITE_STATIC);
-	sqlite3_bind_int(rating_set_stmt,2,rating);
+	sqlite3_bind_text(rating_set_stmt,2,subtrack,strlen(subtrack),SQLITE_STATIC);
+	sqlite3_bind_int(rating_set_stmt,3,rating);
 	int ret = sqlite3_step(rating_set_stmt);
 	switch(ret){
 		case SQLITE_DONE:
@@ -42,10 +45,13 @@ static int update_track_tags(ddb_playItem_t *item,int rating){
  * @return 0 if successful.
  */
 static int fetch_track_tags(ddb_playItem_t *item){
-	const char *uri = deadbeef->pl_find_meta(item,":URI"); //TODO: should probably also include the subtrack
+	const char *uri = deadbeef->pl_find_meta(item,":URI");
 	if(!uri){fprintf(stderr,"Error finding URI on track.");return 1;}
+	const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
+	if(!subtrack){fprintf(stderr,"Error finding subtrack on track.");return 1;}
 
 	sqlite3_bind_text(rating_get_stmt,1,uri,strlen(uri),SQLITE_STATIC);
+	sqlite3_bind_text(rating_get_stmt,2,subtrack,strlen(subtrack),SQLITE_STATIC);
 	int ret = sqlite3_step(rating_get_stmt);
 	switch(ret){
 		case SQLITE_ROW:
@@ -72,7 +78,7 @@ static int fetch_playlist_tracks_tags(ddb_playlist_t *plt){
 	size_t item_count = deadbeef->plt_get_items(plt,&items);
 	if(items){
 		for(size_t j=0; j<item_count; j++){
-			out = fetch_track_tags(items[j]); //TODO: Performance
+			out = fetch_track_tags(items[j]); //TODO: Performance? Would it be better to create one large query? Either an unprepared one or by inserting a temporary table with the keys and selecting from that?
 			deadbeef->pl_item_unref(items[j]);
 			if(out) break;
 		}
@@ -104,9 +110,31 @@ static int start(void){
 
 	//Create structure if it does not exist.
 	if(sqlite3_exec(db,
-		"CREATE TABLE IF NOT EXISTS Metadata(name TEXT,rating INT);"
-		"CREATE UNIQUE INDEX IF NOT EXISTS 'key' ON 'Metadata' ('name');",
-	0,0,NULL) != SQLITE_OK){
+		"CREATE TABLE IF NOT EXISTS \"Rating\" (\"name\" TEXT,\"track\" INT,\"rating\" INT);"
+		"CREATE TABLE IF NOT EXISTS \"Play\"   (\"name\" TEXT,\"track\" INT,\"count\" INT,\"duration\" INT);"
+		"CREATE TABLE IF NOT EXISTS \"Plays\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" INT);"
+		"CREATE TABLE IF NOT EXISTS \"Skip\"   (\"name\" TEXT,\"track\" INT,\"count\" INT);"
+		"CREATE TABLE IF NOT EXISTS \"Skips\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" INT);"
+		"CREATE UNIQUE INDEX IF NOT EXISTS \"Rating_key\" ON \"Rating\"   (\"name\",\"track\");"
+		"CREATE UNIQUE INDEX IF NOT EXISTS \"Play_key\"   ON \"Play\"     (\"name\",\"track\");"
+		"CREATE UNIQUE INDEX IF NOT EXISTS \"Plays_key\"  ON \"Plays\"    (\"name\",\"track\");"
+		"CREATE UNIQUE INDEX IF NOT EXISTS \"Skip_key\"   ON \"Skip\"     (\"name\",\"track\");"
+		"CREATE UNIQUE INDEX IF NOT EXISTS \"Skips_key\"  ON \"Skips\"    (\"name\",\"track\");"
+		"CREATE VIEW IF NOT EXISTS \"Metadata\" AS "
+			"SELECT "
+				"\"Rating\".\"name\"   AS \"name\","
+				"\"Rating\".\"track\"  AS \"track\","
+				"\"Rating\".\"rating\" AS \"rating\","
+				"\"Play\".\"count\"    AS \"play_count\","
+				"\"Play\".\"duration\" AS \"duration\","
+				"\"Skip\".\"count\"    AS \"skip_count\" "
+			"FROM \"Rating\" "
+			"FULL OUTER JOIN \"Play\"  ON \"Rating\".\"name\" = \"Play\".\"name\"  AND \"Rating\".\"track\" = \"Play\".\"track\" "
+			"FULL OUTER JOIN \"Plays\" ON \"Rating\".\"name\" = \"Plays\".\"name\" AND \"Rating\".\"track\" = \"Plays\".\"track\" "
+			"FULL OUTER JOIN \"Skip\"  ON \"Rating\".\"name\" = \"Skip\".\"name\"  AND \"Rating\".\"track\" = \"Skip\".\"track\" "
+			"FULL OUTER JOIN \"Skips\" ON \"Rating\".\"name\" = \"Skips\".\"name\" AND \"Rating\".\"track\" = \"Skips\".\"track\";"
+		//TODO: Playlist add/removal date
+	,0,0,NULL) != SQLITE_OK){
 		fprintf(stderr,"Error creating database: %s\n",sqlite3_errmsg(db));
 		return 1;
 	}
@@ -137,8 +165,8 @@ static int start(void){
 	*/
 
 	//Prepare the query statements.
-	if(sqlite3_prepare_v3(db,"SELECT rating FROM Metadata WHERE name = ?",-1,SQLITE_PREPARE_PERSISTENT,&rating_get_stmt,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(db,"INSERT OR REPLACE INTO Metadata VALUES (?,?)",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
+	if(sqlite3_prepare_v3(db,"SELECT \"rating\" FROM \"Metadata\" WHERE \"name\" = ? AND \"track\" = ?",-1,SQLITE_PREPARE_PERSISTENT,&rating_get_stmt,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(db,"INSERT OR REPLACE INTO \"Rating\" VALUES (?,?,?)",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
 	){
 		//In this case, rating_*_stmt becomes NULL.
 		fprintf(stderr,"Error preparing statement for database: %s\n",sqlite3_errmsg(db));
@@ -164,6 +192,8 @@ static int stop(void){
 
 static int message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 	switch(id){
+		//Fetch the metadata for all the tracks in the playlist whenever the current playlist is switched.
+		//TODO: Probably not the most performant way, but are there any better alternatives?
 		case DB_EV_PLAYLISTSWITCHED:{
 			ddb_playlist_t *plt = deadbeef->plt_get_curr();
 			if(plt){
