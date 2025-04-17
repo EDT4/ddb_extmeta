@@ -1,3 +1,4 @@
+//make && cp out/ddb_extmeta.so ~/.local/lib/deadbeef/ && deadbeef
 #include <deadbeef/deadbeef.h>
 #include <sqlite3.h>
 #include <string.h>
@@ -51,7 +52,7 @@ static int fetch_track_tags(ddb_playItem_t *item){
 	if(!subtrack){fprintf(stderr,"Error finding subtrack on track.");return 1;}
 
 	sqlite3_bind_text(rating_get_stmt,1,uri,strlen(uri),SQLITE_STATIC);
-	sqlite3_bind_text(rating_get_stmt,2,subtrack,strlen(subtrack),SQLITE_STATIC);
+	sqlite3_bind_int(rating_get_stmt,2,atoi(subtrack));
 	int ret = sqlite3_step(rating_get_stmt);
 	switch(ret){
 		case SQLITE_ROW:
@@ -109,12 +110,17 @@ static int start(void){
 	}
 
 	//Create structure if it does not exist.
-	if(sqlite3_exec(db,
+	//TODO: The following would be if one could use triggers on views:
+	//  "CREATE TABLE IF NOT EXISTS \"Track\" (\"name\" TEXT,\"track\" INT);" (ROWID is the autoincrementing id)
+	//  "CREATE UNIQUE INDEX IF NOT EXISTS \"Track_key\"  ON \"Track\"    (\"name\",\"track\");"
+	//  and something like this to select/insert (but here with no select): INSERT INTO Track("name","track") VALUES('a',0) ON CONFLICT DO NOTHING RETURNING ROWID;
+	if(sqlite3_exec(db, //TODO: Maybe separate the keys from all the tables and use a trigger on the view instead?
 		"CREATE TABLE IF NOT EXISTS \"Rating\" (\"name\" TEXT,\"track\" INT,\"rating\" INT);"
-		"CREATE TABLE IF NOT EXISTS \"Play\"   (\"name\" TEXT,\"track\" INT,\"count\" INT,\"duration\" INT);"
-		"CREATE TABLE IF NOT EXISTS \"Plays\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" INT);"
-		"CREATE TABLE IF NOT EXISTS \"Skip\"   (\"name\" TEXT,\"track\" INT,\"count\" INT);"
-		"CREATE TABLE IF NOT EXISTS \"Skips\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" INT);"
+		"CREATE TABLE IF NOT EXISTS \"Play\"   (\"name\" TEXT,\"track\" INT,\"count\" INT DEFAULT 1,\"duration\" INT DEFAULT 0);"
+		"CREATE TABLE IF NOT EXISTS \"Plays\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" DATE DEFAULT CURRENT_TIMESTAMP);"
+		"CREATE TABLE IF NOT EXISTS \"Skip\"   (\"name\" TEXT,\"track\" INT,\"count\" INT DEFAULT 1);"
+		"CREATE TABLE IF NOT EXISTS \"Skips\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" DATE DEFAULT CURRENT_TIMESTAMP);"
+		"CREATE TABLE IF NOT EXISTS \"PlaylistAdds\" (\"name\" TEXT,\"track\" INT,\"timestamp\" DATE DEFAULT CURRENT_TIMESTAMP);"
 		"CREATE UNIQUE INDEX IF NOT EXISTS \"Rating_key\" ON \"Rating\"   (\"name\",\"track\");"
 		"CREATE UNIQUE INDEX IF NOT EXISTS \"Play_key\"   ON \"Play\"     (\"name\",\"track\");"
 		"CREATE UNIQUE INDEX IF NOT EXISTS \"Plays_key\"  ON \"Plays\"    (\"name\",\"track\");"
@@ -122,8 +128,8 @@ static int start(void){
 		"CREATE UNIQUE INDEX IF NOT EXISTS \"Skips_key\"  ON \"Skips\"    (\"name\",\"track\");"
 		"CREATE VIEW IF NOT EXISTS \"Metadata\" AS "
 			"SELECT "
-				"\"Rating\".\"name\"   AS \"name\","
-				"\"Rating\".\"track\"  AS \"track\","
+				"COALESCE(\"Rating\".\"name\" ,\"Play\".\"name\" ,\"Skip\".\"name\" ) AS \"name\","
+				"COALESCE(\"Rating\".\"track\",\"Play\".\"track\",\"Skip\".\"track\") AS \"track\","
 				"\"Rating\".\"rating\" AS \"rating\","
 				"\"Play\".\"count\"    AS \"play_count\","
 				"\"Play\".\"duration\" AS \"duration\","
@@ -165,6 +171,7 @@ static int start(void){
 	*/
 
 	//Prepare the query statements.
+	//TODO: INSERT INTO Play("name","track") VALUES(?,?) ON CONFLICT DO UPDATE SET count=count+1;
 	if(sqlite3_prepare_v3(db,"SELECT \"rating\" FROM \"Metadata\" WHERE \"name\" = ? AND \"track\" = ?",-1,SQLITE_PREPARE_PERSISTENT,&rating_get_stmt,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(db,"INSERT OR REPLACE INTO \"Rating\" VALUES (?,?,?)",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
 	){
@@ -208,50 +215,71 @@ static int message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 	return 0;
 }
 
+static int update_duplicates(ddb_playlist_t *plt,ddb_playItem_t *item,void(*f)(ddb_playItem_t*,void*),void* user_data){
+	//Get the track info for duplicate search.
+	const char *item_uri = deadbeef->pl_find_meta(item,":URI");
+	if(!item_uri){fprintf(stderr,"Error finding URI on track when finding duplicates. Aborting duplicates search.");return 1;}
+	const char *item_subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
+	if(!item_subtrack){fprintf(stderr,"Error finding subtrack on track when finding duplicates. Aborting duplicates search.");return 1;}
+
+	ddb_playItem_t **items;
+	size_t item_count = deadbeef->plt_get_items(plt,&items);
+	if(items){
+		for(size_t j=0; j<item_count; j++){
+			const char *pitem_uri = deadbeef->pl_find_meta(items[j],":URI");
+			if(!pitem_uri){fprintf(stderr,"Error finding URI on track when searching for duplicates. Ignoring.");continue;}
+			const char *pitem_subtrack = deadbeef->pl_find_meta(items[j],":TRACKNUM");
+			if(!pitem_subtrack){fprintf(stderr,"Error finding subtrack on track when searching for duplicates. Ignoring.");continue;}
+
+			if(strcmp(item_uri,pitem_uri) == 0 && strcmp(item_subtrack,pitem_subtrack) == 0){
+				f(items[j],user_data);
+			}
+			deadbeef->pl_item_unref(items[j]);
+		}
+		if(item_count > 0) free(items);
+	}
+	return 0;
+}
+
 //TODO: Doing it this way makes it difficult for other plugins to change the values. Here are the actions handling all the work of uploading to the db and duplicates. An alternative would be to listen to changes on the metas. It is probably the correct way, but maybe that would be a bit much? Also, how would one differentiate updates made by this plugin and other sources?
-static int action_rate(DB_plugin_action_t *action,ddb_action_context_t ctx,int rating){
+static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,void(*on_single)(ddb_playItem_t*,void*),void(*on_every)(ddb_playItem_t*,void*),void* user_data){
 	switch(ctx){
-		case DDB_ACTION_CTX_NOWPLAYING:{
+		case DDB_ACTION_CTX_NOWPLAYING: {
 			deadbeef->pl_lock();
 
 			//Update the currently playing track.
 			DB_playItem_t *item = deadbeef->streamer_get_playing_track();
 			if(item){
-				deadbeef->pl_set_meta_int(item,":rating",rating);
-				update_track_tags(item,rating);
+				//on_every(item,user_data); //TODO: Duplicated call in update_duplicates
+				on_single(item,user_data);
 
-				//Get the track info for duplicate search.
-				const char *item_uri = deadbeef->pl_find_meta(item,":URI");
-				if(!item_uri){fprintf(stderr,"Error finding URI on track when finding duplicates. Aborting duplicates search.");goto End;}
-				const char *item_subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
-				if(!item_subtrack){fprintf(stderr,"Error finding subtrack on track when finding duplicates. Aborting duplicates search.");goto End;}
-
-				//Update duplicates of this track.
 				ddb_playlist_t *plt = deadbeef->plt_get_curr();
 				if(plt){
-					ddb_playItem_t **items;
-					size_t item_count = deadbeef->plt_get_items(plt,&items);
-					if(items){
-						for(size_t j=0; j<item_count; j++){
-							const char *pitem_uri = deadbeef->pl_find_meta(items[j],":URI");
-							if(!pitem_uri){fprintf(stderr,"Error finding URI on track when searching for duplicates. Ignoring.");continue;}
-							const char *pitem_subtrack = deadbeef->pl_find_meta(items[j],":TRACKNUM");
-							if(!pitem_subtrack){fprintf(stderr,"Error finding subtrack on track when searching for duplicates. Ignoring.");continue;}
-
-							if(strcmp(item_uri,pitem_uri) == 0 && strcmp(item_subtrack,pitem_subtrack) == 0){
-								deadbeef->pl_set_meta_int(items[j],":rating",rating);
-							}
-							deadbeef->pl_item_unref(items[j]);
-						}
-						if(item_count > 0) free(items);
-					}
+					update_duplicates(plt,item,on_every,user_data);
 					deadbeef->plt_unref(plt);
 				}
 
-				End:
 				deadbeef->pl_item_unref(item);
 				deadbeef->pl_unlock();
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
+			}
+			}break;
+		case DDB_ACTION_CTX_SELECTION: {
+			ddb_playlist_t *plt = deadbeef->plt_get_curr();
+			if(plt){
+				ddb_playItem_t **items;
+				size_t item_count = deadbeef->plt_get_selected_items(plt,&items);
+				for(size_t i=0; i<item_count; i+=1){
+					on_every(items[i],user_data);
+					on_single(items[i],user_data);
+					//TODO: Probably a bad idea. O(n^2) at worst.
+					//if(update_duplicates(plt,items[i],on_every,user_data)){//TODO: Duplicated calls when playlist contains duplicates
+					//	on_every(items[i],user_data); //Only for when update_duplicates errors on getting track info.
+					//}
+					deadbeef->pl_item_unref(items[i]);
+				}
+				if(item_count > 0) free(items);
+				deadbeef->plt_unref(plt);
 			}
 			}break;
 		default: break;
@@ -259,7 +287,10 @@ static int action_rate(DB_plugin_action_t *action,ddb_action_context_t ctx,int r
 	return 0;
 }
 
-static int action_remove_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,0);}
+void rate_item_every_callback(ddb_playItem_t *item,void* rating){deadbeef->pl_set_meta_int(item,":rating",*(int*)rating);}
+void rate_item_single_callback(ddb_playItem_t *item,void* rating){update_track_tags(item,*(int*)rating);}
+
+static int action_remove_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 0; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_remove = {
 	.title = "External Metadata/Unrate",
 	.name = "extmeta_unrate",
@@ -268,7 +299,7 @@ static DB_plugin_action_t action_remove = {
 	.next = NULL
 };
 
-static int action_rate5_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,5);}
+static int action_rate5_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 5; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_rate5 = {
 	.title = "External Metadata/Rate 5 ★★★★★",
 	.name = "extmeta_rate5",
@@ -277,7 +308,7 @@ static DB_plugin_action_t action_rate5 = {
 	.next = &action_remove
 };
 
-static int action_rate4_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,4);}
+static int action_rate4_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 4; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_rate4 = {
 	.title = "External Metadata/Rate 4 ★★★★☆",
 	.name = "extmeta_rate4",
@@ -286,7 +317,7 @@ static DB_plugin_action_t action_rate4 = {
 	.next = &action_rate5
 };
 
-static int action_rate3_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,3);}
+static int action_rate3_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 3; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_rate3 = {
 	.title = "External Metadata/Rate 3 ★★★☆☆",
 	.name = "extmeta_rate3",
@@ -295,7 +326,7 @@ static DB_plugin_action_t action_rate3 = {
 	.next = &action_rate4
 };
 
-static int action_rate2_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,2);}
+static int action_rate2_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 2; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_rate2 = {
 	.title = "External Metadata/Rate 2 ★★☆☆☆",
 	.name = "extmeta_rate2",
@@ -304,7 +335,7 @@ static DB_plugin_action_t action_rate2 = {
 	.next = &action_rate3
 };
 
-static int action_rate1_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,1);}
+static int action_rate1_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 1; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_rate1 = {
 	.title = "External Metadata/Rate 1 ★☆☆☆☆",
 	.name = "extmeta_rate1",
@@ -313,7 +344,7 @@ static DB_plugin_action_t action_rate1 = {
 	.next = &action_rate2
 };
 
-static int action_rate0_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){return action_rate(action,ctx,0);}
+static int action_rate0_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 0; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_rate0 = {
 	.title = "External Metadata/Rate 0 ☆☆☆☆☆",
 	.name = "extmeta_rate0",
