@@ -1,3 +1,4 @@
 out
 sqlite3.c
 *.sqlite
+*.bck

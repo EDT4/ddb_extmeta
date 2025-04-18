@@ -19,6 +19,10 @@ endef
 
 all: out
 
+run: out
+	cp out/ddb_extmeta.so ~/.local/lib/deadbeef/
+	deadbeef
+
 out: mkdir_out $(SOURCES) $(OUT_DIR)/$(OUT)
 
 mkdir_out:
@@ -33,6 +37,12 @@ $(OUT_DIR)/$(OUT): $(OBJS)
 $(OUT_DIR)/%.o: %.c
 	@echo "Compiling $(subst $(OUT_DIR)/,,$@)"
 	@$(call compile)
+
+$(OUT_DIR)/db.o: $(OUT_DIR)/structure.sql
+
+$(OUT_DIR)/structure.sql: structure.sql
+	@echo "Stringifying sql file."
+	@python3 stringify.py structure.sql $(OUT_DIR)/structure.sql
 
 clean:
 	@echo "Cleaning files from previous build..."

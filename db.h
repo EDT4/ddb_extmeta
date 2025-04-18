@@ -1,0 +1,19 @@
+#include <deadbeef/deadbeef.h>
+#include <sqlite3.h>
+
+typedef struct{
+	sqlite3 *db;
+	sqlite3_stmt *id_fetch_stmt;
+	sqlite3_stmt *fetch_stmt;
+	sqlite3_stmt *rating_insert_stmt;
+	sqlite3_stmt *rating_update_stmt;
+	//dynarray *column_names = NULL;
+} ext_db;
+
+int db_init(ext_db* edb);
+void db_finish(ext_db* edb);
+int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating);
+int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item);
+int db_fetch_playlist_items_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playlist_t *plt);
+void db_transaction_begin(ext_db* edb);
+void db_transaction_commit(ext_db* edb);
