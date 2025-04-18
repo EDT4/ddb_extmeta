@@ -4,6 +4,8 @@
 #include "dynarray.h"
 #include "db.h"
 
+#define ERROR(...) { deadbeef->log_detailed(&plugin.plugin,DDB_LOG_LAYER_DEFAULT,__VA_ARGS__); }
+
 static DB_functions_t *deadbeef;
 static DB_misc_t plugin;
 static ext_db edb;
@@ -23,7 +25,7 @@ static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
 	return 0;
 }
 
-static int start(void){
+static int on_start(void){
 	int out = db_init(&edb);
 	if(out) return out;
 
@@ -31,13 +33,13 @@ static int start(void){
 	return 0;
 }
 
-static int stop(void){
+static int on_stop(void){
 	db_finish(&edb);
 	if(fileadded_listener_id) deadbeef->unlisten_file_added(fileadded_listener_id); //Valid id is positive.
 	return 0;
 }
 
-static int message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
+static int on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 	switch(id){
 		//Fetch the metadata for all the tracks in the playlist whenever the current playlist is switched.
 		//TODO: Probably not the most performant way, but are there any better alternatives?
@@ -50,11 +52,22 @@ static int message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 				deadbeef->pl_unlock();
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
 			}
-			}break;
+		}	break;
+
+		case DB_EV_SONGFINISHED:{
+			//TODO: Why is this sometimes firing multiple times after a song has ended? Especially when there is a song next
+        	ddb_playItem_t *item = ((ddb_event_track_t *)ctx)->track;
+        	const char* uri = deadbeef->pl_find_meta(item,":URI");
+			fprintf(stderr,"finish: %s %i %i\n",uri,p1,p2);
+		}	break;
+		default:
+			fprintf(stderr,"event: %i %i %i\n",id,p1,p2);
+			break;
 	}
 	return 0;
 }
 
+/*
 static int update_duplicates(ddb_playlist_t *plt,ddb_playItem_t *item,void(*f)(ddb_playItem_t*,void*),void* user_data){
 	//Get the track info for duplicate search.
 	const char *item_uri = deadbeef->pl_find_meta(item,":URI");
@@ -80,6 +93,7 @@ static int update_duplicates(ddb_playlist_t *plt,ddb_playItem_t *item,void(*f)(d
 	}
 	return 0;
 }
+*/
 
 //TODO: Doing it this way makes it difficult for other plugins to change the values. Here are the actions handling all the work of uploading to the db and duplicates. An alternative would be to listen to changes on the metas. It is probably the correct way, but maybe that would be a bit much? Also, how would one differentiate updates made by this plugin and other sources?
 static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,void(*on_single)(ddb_playItem_t*,void*),void(*on_every)(ddb_playItem_t*,void*),void* user_data){
@@ -90,16 +104,15 @@ static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,v
 			//Update the currently playing track.
 			DB_playItem_t *item = deadbeef->streamer_get_playing_track();
 			if(item){
-				db_transaction_begin(&edb); //Performance here is not as bad as the case below, but still possible from the handling of duplicates (rare case).
-				//on_every(item,user_data); //TODO: Duplicated call in update_duplicates
+				on_every(item,user_data); //TODO: Duplicated call in update_duplicates if executed
 				on_single(item,user_data);
 
-				ddb_playlist_t *plt = deadbeef->plt_get_curr();
-				if(plt){
-					update_duplicates(plt,item,on_every,user_data);
-					deadbeef->plt_unref(plt);
-				}
-				db_transaction_commit(&edb);
+				//TODO: Is it worth thinking about duplicates? It is such an edge case and it will be synced correctly anyways when changing playlists.
+				//ddb_playlist_t *plt = deadbeef->plt_get_curr();
+				//if(plt){
+				//	update_duplicates(plt,item,on_every,user_data);
+				//	deadbeef->plt_unref(plt);
+				//}
 
 				deadbeef->pl_item_unref(item);
 				deadbeef->pl_unlock();
@@ -213,9 +226,9 @@ static DB_misc_t plugin = {
 	.plugin.descr = "Stores metadata externally.",
 	.plugin.copyright = "For private use with no guarantees. Author: E.",
 	.plugin.website = "",
-	.plugin.start = start,
-	.plugin.stop = stop,
-	.plugin.message = message,
+	.plugin.start = on_start,
+	.plugin.stop = on_stop,
+	.plugin.message = on_message,
 	.plugin.get_actions = get_actions,
 };
 

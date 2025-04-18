@@ -7,6 +7,8 @@ typedef struct{
 	sqlite3_stmt *fetch_stmt;
 	sqlite3_stmt *rating_insert_stmt;
 	sqlite3_stmt *rating_update_stmt;
+	sqlite3_stmt *plays_insert_stmt;
+	sqlite3_stmt *playsdata_insert_stmt;
 	//dynarray *column_names = NULL;
 } ext_db;
 
