@@ -22,7 +22,7 @@ int db_init(ext_db* edb){
 	//Create structure if it does not exist.
 	//  and something like this to select/insert (but here with no select): INSERT INTO Track("name","track") VALUES('a',0) ON CONFLICT DO NOTHING RETURNING ROWID;
 	if(sqlite3_exec(edb->db, //TODO: Maybe separate the keys from all the tables and use a trigger on the view instead?
-		#include "out/structure.sql"
+		#include "../out/structure.sql"
 		//TODO: Playlist add/removal date
 	,0,0,NULL) != SQLITE_OK){
 		fprintf(stderr,"Error creating database: %s\n",sqlite3_errmsg(edb->db));

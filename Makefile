@@ -4,10 +4,11 @@ CC?=gcc
 CFLAGS+=-Wall -g -fPIC -std=c99 -D_GNU_SOURCE
 LDFLAGS+=-shared
 
+SRC_DIR?=src
 OUT_DIR?=out
 
-SOURCES?=$(wildcard *.c)
-OBJS?=$(patsubst %.c, $(OUT_DIR)/%.o, $(SOURCES))
+SOURCES?=$(wildcard $(SRC_DIR)/*.c)
+OBJS?=$(patsubst $(SRC_DIR)/%.c, $(OUT_DIR)/%.o, $(SOURCES))
 
 define compile
 	$(CC) $(CFLAGS) $1 $2 $< -c -o $@
@@ -34,15 +35,15 @@ $(OUT_DIR)/$(OUT): $(OBJS)
 	@$(call link, $(OBJS))
 	@echo "Done!"
 
-$(OUT_DIR)/%.o: %.c
+$(OUT_DIR)/%.o: $(SRC_DIR)/%.c
 	@echo "Compiling $(subst $(OUT_DIR)/,,$@)"
 	@$(call compile)
 
 $(OUT_DIR)/db.o: $(OUT_DIR)/structure.sql
 
-$(OUT_DIR)/structure.sql: structure.sql
+$(OUT_DIR)/structure.sql: $(SRC_DIR)/structure.sql
 	@echo "Stringifying sql file."
-	@python3 stringify.py structure.sql $(OUT_DIR)/structure.sql
+	@python3 stringify.py $(SRC_DIR)/structure.sql $(OUT_DIR)/structure.sql
 
 clean:
 	@echo "Cleaning files from previous build..."
