@@ -34,7 +34,7 @@ static int update_track_tags(ddb_playItem_t *item,int rating){
 		case SQLITE_DONE:
 			break;
 		default:
-			fprintf(stderr,"Error when stepping update (%i): %s\n",ret,uri);
+			fprintf(stderr,"Error when stepping update (%i) for %s: %s\n",ret,uri,sqlite3_errmsg(db));
 	}
 	sqlite3_reset(rating_set_stmt);
 	return 0;
@@ -62,7 +62,7 @@ static int fetch_track_tags(ddb_playItem_t *item){
 			deadbeef->pl_delete_meta(item,":rating");
 			break;
 		default:
-			fprintf(stderr,"Error when stepping fetch (%i): %s\n",ret,uri);
+			fprintf(stderr,"Error when stepping fetch (%i) for %s: %s\n",ret,uri,sqlite3_errmsg(db));
 	}
 	sqlite3_reset(rating_get_stmt);
 	return 0;
@@ -93,7 +93,6 @@ static int fetch_playlist_tracks_tags(ddb_playlist_t *plt){
  * Updates the track metadata by fetching it from the database.
  */
 static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
-	fprintf(stderr,"Test\n");
 	if(data->visibility == 0){
 		deadbeef->pl_lock();
 		fetch_track_tags(data->track);
@@ -104,41 +103,87 @@ static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
 
 static int start(void){
 	//Connect to database.
+	//if(sqlite3_open(":memory:",&db) != SQLITE_OK){
 	if(sqlite3_open("test.sqlite",&db) != SQLITE_OK){
 		fprintf(stderr,"Error opening database: %s\n",sqlite3_errmsg(db));
 		return 1;
 	}
 
 	//Create structure if it does not exist.
-	//TODO: The following would be if one could use triggers on views:
-	//  "CREATE TABLE IF NOT EXISTS \"Track\" (\"name\" TEXT,\"track\" INT);" (ROWID is the autoincrementing id)
-	//  "CREATE UNIQUE INDEX IF NOT EXISTS \"Track_key\"  ON \"Track\"    (\"name\",\"track\");"
 	//  and something like this to select/insert (but here with no select): INSERT INTO Track("name","track") VALUES('a',0) ON CONFLICT DO NOTHING RETURNING ROWID;
 	if(sqlite3_exec(db, //TODO: Maybe separate the keys from all the tables and use a trigger on the view instead?
-		"CREATE TABLE IF NOT EXISTS \"Rating\" (\"name\" TEXT,\"track\" INT,\"rating\" INT);"
-		"CREATE TABLE IF NOT EXISTS \"Play\"   (\"name\" TEXT,\"track\" INT,\"count\" INT DEFAULT 1,\"duration\" INT DEFAULT 0);"
-		"CREATE TABLE IF NOT EXISTS \"Plays\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" DATE DEFAULT CURRENT_TIMESTAMP);"
-		"CREATE TABLE IF NOT EXISTS \"Skip\"   (\"name\" TEXT,\"track\" INT,\"count\" INT DEFAULT 1);"
-		"CREATE TABLE IF NOT EXISTS \"Skips\"  (\"name\" TEXT,\"track\" INT,\"timestamp\" DATE DEFAULT CURRENT_TIMESTAMP);"
-		"CREATE TABLE IF NOT EXISTS \"PlaylistAdds\" (\"name\" TEXT,\"track\" INT,\"timestamp\" DATE DEFAULT CURRENT_TIMESTAMP);"
-		"CREATE UNIQUE INDEX IF NOT EXISTS \"Rating_key\" ON \"Rating\"   (\"name\",\"track\");"
-		"CREATE UNIQUE INDEX IF NOT EXISTS \"Play_key\"   ON \"Play\"     (\"name\",\"track\");"
-		"CREATE UNIQUE INDEX IF NOT EXISTS \"Plays_key\"  ON \"Plays\"    (\"name\",\"track\");"
-		"CREATE UNIQUE INDEX IF NOT EXISTS \"Skip_key\"   ON \"Skip\"     (\"name\",\"track\");"
-		"CREATE UNIQUE INDEX IF NOT EXISTS \"Skips_key\"  ON \"Skips\"    (\"name\",\"track\");"
+		"CREATE TABLE IF NOT EXISTS \"Track\"  ("
+			"\"name\" TEXT NOT NULL,"
+			"\"track\" INT NOT NULL,"
+			"\"id\" INTEGER PRIMARY KEY"
+		");"
+		"CREATE TABLE IF NOT EXISTS \"Rating\" ("
+			"\"id\" INT NOT NULL PRIMARY KEY,"
+			"\"rating\" INT NOT NULL,"
+			"FOREIGN KEY (\"id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE TABLE IF NOT EXISTS \"Play\"   ("
+			"\"id\" INT NOT NULL PRIMARY KEY,"
+			"\"count\" INT NOT NULL DEFAULT 1,"
+			"\"duration\" INT NOT NULL DEFAULT 0,"
+			"FOREIGN KEY (\"id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE TABLE IF NOT EXISTS \"Plays\"  ("
+			"\"id\" INT NOT NULL PRIMARY KEY,"
+			"\"timestamp\" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+			"FOREIGN KEY (\"id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE TABLE IF NOT EXISTS \"Skip\"   ("
+			"\"id\" INT NOT NULL PRIMARY KEY,"
+			"\"count\" INT NOT NULL DEFAULT 1,"
+			"FOREIGN KEY (\"id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE TABLE IF NOT EXISTS \"Skips\"  ("
+			"\"id\" INT NOT NULL PRIMARY KEY,"
+			"\"timestamp\" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+			"FOREIGN KEY (\"id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE TABLE IF NOT EXISTS \"PlaylistAdds\"     ("
+			"\"playlist_id\" INT NOT NULL,"
+			"\"track_id\" INT NOT NULL,"
+			"\"timestamp\" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+			"PRIMARY KEY (\"playlist_id\",\"track_id\"),"
+			"FOREIGN KEY (\"track_id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE TABLE IF NOT EXISTS \"PlaylistRemovals\" ("
+			"\"playlist_id\" INT NOT NULL,"
+			"\"track_id\" INT NOT NULL,"
+			"\"timestamp\" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+			"PRIMARY KEY (\"playlist_id\",\"track_id\"),"
+			"FOREIGN KEY (\"track_id\") REFERENCES \"Track\" (\"id\")"
+		") WITHOUT ROWID;"
+		"CREATE UNIQUE INDEX IF NOT EXISTS \"Track_key\"  ON \"Track\" (\"name\",\"track\");"
 		"CREATE VIEW IF NOT EXISTS \"Metadata\" AS "
 			"SELECT "
-				"COALESCE(\"Rating\".\"name\" ,\"Play\".\"name\" ,\"Skip\".\"name\" ) AS \"name\","
-				"COALESCE(\"Rating\".\"track\",\"Play\".\"track\",\"Skip\".\"track\") AS \"track\","
+				"\"Track\".\"id\"      AS \"id\","
+				"\"Track\".\"name\"    AS \"name\","
+				"\"Track\".\"track\"   AS \"track\","
 				"\"Rating\".\"rating\" AS \"rating\","
 				"\"Play\".\"count\"    AS \"play_count\","
 				"\"Play\".\"duration\" AS \"duration\","
 				"\"Skip\".\"count\"    AS \"skip_count\" "
-			"FROM \"Rating\" "
-			"FULL OUTER JOIN \"Play\"  ON \"Rating\".\"name\" = \"Play\".\"name\"  AND \"Rating\".\"track\" = \"Play\".\"track\" "
-			"FULL OUTER JOIN \"Plays\" ON \"Rating\".\"name\" = \"Plays\".\"name\" AND \"Rating\".\"track\" = \"Plays\".\"track\" "
-			"FULL OUTER JOIN \"Skip\"  ON \"Rating\".\"name\" = \"Skip\".\"name\"  AND \"Rating\".\"track\" = \"Skip\".\"track\" "
-			"FULL OUTER JOIN \"Skips\" ON \"Rating\".\"name\" = \"Skips\".\"name\" AND \"Rating\".\"track\" = \"Skips\".\"track\";"
+			"FROM \"Track\" "
+			"LEFT JOIN \"Rating\" ON \"Track\".\"id\" = \"Rating\".\"id\" "
+			"LEFT JOIN \"Play\"   ON \"Track\".\"id\" = \"Play\".\"id\" "
+			"LEFT JOIN \"Skip\"   ON \"Track\".\"id\" = \"Skip\".\"id\";"
+		"CREATE TRIGGER IF NOT EXISTS \"Metadata_update_rating\" "
+			"INSTEAD OF UPDATE OF \"rating\" ON \"Metadata\" "
+			"BEGIN "
+		  		"INSERT INTO \"Rating\" (\"id\",\"rating\") VALUES (NEW.\"id\",NEW.\"rating\") ON CONFLICT DO UPDATE SET \"rating\" = excluded.\"rating\";"
+			"END;"
+		"CREATE TRIGGER IF NOT EXISTS \"Metadata_insert\" "
+		"INSTEAD OF INSERT ON \"Metadata\" "
+		"BEGIN "
+			"INSERT INTO \"Track\" (\"name\",\"track\")          SELECT NEW.\"name\",NEW.\"track\"                              ;"
+			"INSERT INTO \"Rating\"(\"id\",\"rating\")           SELECT last_insert_rowid(),NEW.\"rating\"                    WHERE NEW.\"rating\"     IS NOT NULL;"
+			"INSERT INTO \"Play\"  (\"id\",\"count\",\"duration\") SELECT last_insert_rowid(),NEW.\"play_count\",NEW.\"duration\" WHERE NEW.\"play_count\" IS NOT NULL OR NEW.\"duration\" IS NOT NULL;"
+			"INSERT INTO \"Skip\"  (\"id\",\"count\")            SELECT last_insert_rowid(),NEW.\"skip_count\"                WHERE NEW.\"skip_count\" IS NOT NULL;"
+		"END;"
 		//TODO: Playlist add/removal date
 	,0,0,NULL) != SQLITE_OK){
 		fprintf(stderr,"Error creating database: %s\n",sqlite3_errmsg(db));
@@ -173,7 +218,9 @@ static int start(void){
 	//Prepare the query statements.
 	//TODO: INSERT INTO Play("name","track") VALUES(?,?) ON CONFLICT DO UPDATE SET count=count+1;
 	if(sqlite3_prepare_v3(db,"SELECT \"rating\" FROM \"Metadata\" WHERE \"name\" = ? AND \"track\" = ?",-1,SQLITE_PREPARE_PERSISTENT,&rating_get_stmt,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(db,"INSERT OR REPLACE INTO \"Rating\" VALUES (?,?,?)",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(db,"INSERT INTO \"Metadata\" (\"name\",\"track\",\"rating\") VALUES (?,?,?)",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
+	//|| sqlite3_prepare_v3(db,"INSERT INTO \"Metadata\" (\"name\",\"track\",\"rating\") VALUES (?,?,?) ON CONFLICT (\"id\") DO UPDATE SET \"rating\" = excluded.\"rating\"",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
+	//|| sqlite3_prepare_v3(db,"INSERT INTO \"Rating\" (\"id\",\"rating\") SELECT \"id\",? FROM \"Track\" WHERE \"name\" = ? AND \"track\" = ? ON CONFLICT (\"id\") DO UPDATE SET \"rating\" = excluded.\"rating\"",-1,SQLITE_PREPARE_PERSISTENT,&rating_set_stmt,NULL) != SQLITE_OK
 	){
 		//In this case, rating_*_stmt becomes NULL.
 		fprintf(stderr,"Error preparing statement for database: %s\n",sqlite3_errmsg(db));
