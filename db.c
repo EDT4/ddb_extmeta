@@ -91,12 +91,11 @@ void db_finish(ext_db* edb){
  * @param  rating
  * @return 0 if successful.
  */
-int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating){
+int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
 	if(id){
 		stmt = edb->rating_update_stmt;
-		sqlite3_bind_int(stmt,1,rating);
 		sqlite3_bind_text(stmt,2,id,strlen(id),SQLITE_STATIC);
 	}else{
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
@@ -105,10 +104,10 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		if(!subtrack){fprintf(stderr,"Error finding subtrack on track.");return 1;}
 
 		stmt = edb->rating_insert_stmt;
-		sqlite3_bind_int(stmt,1,rating);
 		sqlite3_bind_text(stmt,2,uri,strlen(uri),SQLITE_STATIC);
 		sqlite3_bind_text(stmt,3,subtrack,strlen(subtrack),SQLITE_STATIC);
 	}
+	sqlite3_bind_int(stmt,1,rating);
 
 	int ret = sqlite3_step(stmt);
 	switch(ret){
