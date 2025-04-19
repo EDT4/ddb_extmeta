@@ -5,7 +5,7 @@
 #include "db.h"
 //#include "dynarray.h"
 
-int db_init(ext_db* edb){
+int db_init(ext_db* edb,const char *sqlite_filepath){
 	edb->db                    = NULL;
 	edb->id_fetch_stmt         = NULL;
 	edb->fetch_stmt            = NULL;
@@ -15,7 +15,8 @@ int db_init(ext_db* edb){
 	edb->playsdata_insert_stmt = NULL;
 
 	//Connect to database.
-	if(sqlite3_open("extmeta.sqlite",&edb->db) != SQLITE_OK){ //TODO: Path to config ~/.config/deadbeef. dbconfdir from deadbeef/common.h? deadbeef->get_system_dir(DDB_SYS_DIR_CONFIG)?
+	fprintf(stderr,"Opening database at: %s\n",sqlite_filepath);
+	if(sqlite3_open(sqlite_filepath,&edb->db) != SQLITE_OK){
 		fprintf(stderr,"Error opening database: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
 	}

@@ -12,7 +12,7 @@ typedef struct{
 	//dynarray *column_names = NULL;
 } ext_db;
 
-int db_init(ext_db* edb);
+int db_init(ext_db* edb,const char *sqlite_filepath);
 void db_finish(ext_db* edb);
 int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating);
 int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item);

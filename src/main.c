@@ -27,7 +27,20 @@ static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
 }
 
 static int on_start(void){
-	int out = db_init(&edb);
+	//Constructing the path to the sqlite file.
+	//The long method of concatenating strings manually.
+	//TODO: This should be configurable
+	const char *path = deadbeef->get_system_dir(DDB_SYS_DIR_CONFIG);
+	size_t path_len = strlen(path);
+	const char sqlite_name[] = "extmeta.sqlite";
+	char* sqlite_path = malloc(sizeof(char) * path_len + sizeof(sqlite_name) + 2);
+	memcpy(sqlite_path,path,path_len);
+	sqlite_path[path_len] = '/';
+	memcpy(sqlite_path + path_len + 1,sqlite_name,sizeof(sqlite_name));
+	sqlite_path[path_len + 1 + sizeof(sqlite_name)] = '\0';
+
+	int out = db_init(&edb,sqlite_path);
+	free(sqlite_path);
 	if(out) return out;
 
 	fileadded_listener_id = deadbeef->listen_file_added(on_file_added,NULL);
