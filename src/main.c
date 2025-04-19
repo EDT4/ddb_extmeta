@@ -5,6 +5,7 @@
 #include "db.h"
 #include "main.h"
 #include "play.h"
+#include "rating.h"
 
 DB_functions_t *deadbeef;
 DB_misc_t plugin;
@@ -99,7 +100,7 @@ static int update_duplicates(ddb_playlist_t *plt,ddb_playItem_t *item,void(*f)(d
 */
 
 //TODO: Doing it this way makes it difficult for other plugins to change the values. Here are the actions handling all the work of uploading to the db and duplicates. An alternative would be to listen to changes on the metas. It is probably the correct way, but maybe that would be a bit much? Also, how would one differentiate updates made by this plugin and other sources?
-static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,void(*on_single)(ddb_playItem_t*,void*),void(*on_every)(ddb_playItem_t*,void*),void* user_data){
+int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,void(*on_single)(ddb_playItem_t*,void*),void(*on_every)(ddb_playItem_t*,void*),void* user_data){
 	switch(ctx){
 		case DDB_ACTION_CTX_NOWPLAYING: {
 			//Update the currently playing track.
@@ -150,74 +151,8 @@ static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,v
 	return 0;
 }
 
-void rate_item_every_callback(ddb_playItem_t *item,void* rating){deadbeef->pl_set_meta_int(item,":rating",*(int*)rating);}
-void rate_item_single_callback(ddb_playItem_t *item,void* rating){db_push_item_tags(&edb,item,*(int*)rating);}
-
-static int action_remove_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 0; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_remove = {
-	.title = "External Metadata/Unrate",
-	.name = "extmeta_unrate",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_remove_callback,
-	.next = NULL
-};
-
-static int action_rate5_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 5; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_rate5 = {
-	.title = "External Metadata/Rate 5 ★★★★★",
-	.name = "extmeta_rate5",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_rate5_callback,
-	.next = &action_remove
-};
-
-static int action_rate4_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 4; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_rate4 = {
-	.title = "External Metadata/Rate 4 ★★★★☆",
-	.name = "extmeta_rate4",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_rate4_callback,
-	.next = &action_rate5
-};
-
-static int action_rate3_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 3; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_rate3 = {
-	.title = "External Metadata/Rate 3 ★★★☆☆",
-	.name = "extmeta_rate3",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_rate3_callback,
-	.next = &action_rate4
-};
-
-static int action_rate2_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 2; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_rate2 = {
-	.title = "External Metadata/Rate 2 ★★☆☆☆",
-	.name = "extmeta_rate2",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_rate2_callback,
-	.next = &action_rate3
-};
-
-static int action_rate1_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 1; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_rate1 = {
-	.title = "External Metadata/Rate 1 ★☆☆☆☆",
-	.name = "extmeta_rate1",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_rate1_callback,
-	.next = &action_rate2
-};
-
-static int action_rate0_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 0; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
-static DB_plugin_action_t action_rate0 = {
-	.title = "External Metadata/Rate 0 ☆☆☆☆☆",
-	.name = "extmeta_rate0",
-	.flags = DB_ACTION_ADD_MENU | DB_ACTION_SINGLE_TRACK | DB_ACTION_MULTIPLE_TRACKS,
-	.callback2 = action_rate0_callback,
-	.next = &action_rate1
-};
-
 static DB_plugin_action_t *get_actions(DB_playItem_t *it){
-	return &action_rate0;
+	return &rating_action_list;
 }
 
 DB_misc_t plugin = {
