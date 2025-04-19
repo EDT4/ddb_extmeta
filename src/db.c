@@ -25,7 +25,6 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	//Create structure if it does not exist.
 	if(sqlite3_exec(edb->db,
 		#include "../out/structure.sql"
-		//TODO: Playlist add/removal date
 	,0,0,NULL) != SQLITE_OK){
 		ERROR("Error creating database: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
@@ -62,8 +61,8 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	|| sqlite3_prepare_v3(edb->db,"SELECT        \"rating\",\"play_count\",\"play_duration\",\"skip_count\" FROM \"Metadata\" WHERE \"id\" = ?"                  ,-1,SQLITE_PREPARE_PERSISTENT,&edb->id_fetch_stmt        ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Metadata\" (\"rating\",\"path\",\"sub\") VALUES (?,?,?)"                                                        ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_insert_stmt   ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"UPDATE \"Metadata\" SET \"rating\" = ? WHERE \"id\" = ?"                                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_update_stmt   ,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Plays\"    (\"duration\",\"ratio\") VALUES (?,?)"                                                               ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_insert_stmt    ,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"PlaysData\"(\"duration\",\"ratio\") VALUES (?,?)"                                                               ,-1,SQLITE_PREPARE_PERSISTENT,&edb->playsdata_insert_stmt,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Plays\"    (\"duration\",\"ratio\",\"id\") VALUES (?,?,?)"                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_insert_stmt    ,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"PlaysData\"(\"duration\",\"ratio\",\"path\",\"sub\") VALUES (?,?,?,?)"                                          ,-1,SQLITE_PREPARE_PERSISTENT,&edb->playsdata_insert_stmt,NULL) != SQLITE_OK
 	){
 		//In this case, rating_*_stmt becomes NULL.
 		ERROR("Error preparing statement for database: %s\n",sqlite3_errmsg(edb->db));
@@ -80,7 +79,7 @@ void db_finish(ext_db* edb){
 		}
 		free(column_names); //No-op if NULL.
 	}*/
-	 //No-ops if NULL.
+	//No-ops if NULL.
 	sqlite3_finalize(edb->id_fetch_stmt);
 	sqlite3_finalize(edb->fetch_stmt);
 	sqlite3_finalize(edb->rating_insert_stmt);
@@ -93,6 +92,7 @@ void db_finish(ext_db* edb){
 
 /**
  * Set (upload?) the rating of the given playlist item in the database.
+ * Must be used inside of an explicit pl_lock/unlock block.
  * It will also set the id if it is not set yet.
  * @param  item
  * @param  rating
@@ -125,17 +125,16 @@ int db_push_item_tags(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Why 
 
 	sqlite3_reset(stmt);
 
-	//If inserted for the first time, fetch the id and all the data. Otherwise, the consequent times will attempt to insert again when it should update.
-	//TODO: Maybe there is a better way of doing this? Like getting the id from inserted row? But how?
-	//if(!id) db_fetch_item_tags(edb,deadbeef,item);
-
 	return 0;
 }
 
-//TODO: Almost the smae as `db_push_item_tags`. Generalise.
-int db_push_item_play(ext_db* edb,ddb_playItem_t *item,int play_duration){
-	const char *duration = deadbeef->pl_find_meta(item,":DURATION");
-	if(!duration){ERROR("Error finding duration on item.");return 1;}
+/**
+ * Must be used inside of an explicit pl_lock/unlock block.
+ */
+//TODO: Almost the smae as `db_push_item_tags`. Generalise?
+int db_push_item_play(ext_db* edb,ddb_playItem_t *item,double play_duration){
+	float duration = deadbeef->pl_get_item_duration(item);
+	if(duration <= 0.0){ERROR("Duration on item is invalid: %f",duration); return 1;}
 
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
@@ -149,12 +148,12 @@ int db_push_item_play(ext_db* edb,ddb_playItem_t *item,int play_duration){
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
 
 		stmt = edb->playsdata_insert_stmt;
-		sqlite3_bind_text(stmt,2,uri,strlen(uri),SQLITE_STATIC);
-		sqlite3_bind_int(stmt,3,subtrack? atoi(subtrack):0);
+		sqlite3_bind_text(stmt,3,uri,strlen(uri),SQLITE_STATIC);
+		sqlite3_bind_int(stmt,4,subtrack? atoi(subtrack):0);
 	}
 
-	sqlite3_bind_int(stmt,1,play_duration);
-	sqlite3_bind_double(stmt,2,((double)play_duration)/(double)atoi(duration));
+	sqlite3_bind_double(stmt,1,play_duration);
+	sqlite3_bind_double(stmt,2,((double)play_duration)/(double)duration);
 
 	int ret = sqlite3_step(stmt);
 	switch(ret){
@@ -169,7 +168,7 @@ int db_push_item_play(ext_db* edb,ddb_playItem_t *item,int play_duration){
 
 /**
  * Updates the rating of the given playlist item by fetching it from the database.
- * Must be used inside of explicit pl_lock/unlock block.
+ * Must be used inside of an explicit pl_lock/unlock block.
  * @param  item
  * @return 0 if successful.
  */

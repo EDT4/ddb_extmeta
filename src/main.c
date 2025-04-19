@@ -4,10 +4,11 @@
 #include "dynarray.h"
 #include "db.h"
 #include "main.h"
+#include "play.h"
 
 DB_functions_t *deadbeef;
 DB_misc_t plugin;
-static ext_db edb;
+ext_db edb;
 static int fileadded_listener_id = 0; //A valid id is positive as seen by playlist.c/listen_file_added.
 
 /**
@@ -41,6 +42,7 @@ static int on_start(void){
 	if(out) return out;
 
 	fileadded_listener_id = deadbeef->listen_file_added(on_file_added,NULL);
+
 	return 0;
 }
 
@@ -64,18 +66,8 @@ static int on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
 			}
 		}	break;
-
-		case DB_EV_SONGFINISHED:{
-			//TODO: Why is this sometimes firing multiple times after a song has ended? Especially when there is a song next
-        	ddb_playItem_t *item = ((ddb_event_track_t *)ctx)->track;
-        	const char* uri = deadbeef->pl_find_meta(item,":URI");
-			fprintf(stderr,"finish: %s %i %i\n",uri,p1,p2);
-		}	break;
-		default:
-			fprintf(stderr,"event: %i %i %i\n",id,p1,p2);
-			break;
 	}
-	return 0;
+	return play_on_message(id,ctx,p1,p2);
 }
 
 /*
@@ -240,6 +232,8 @@ DB_misc_t plugin = {
 	.plugin.website = "",
 	.plugin.start = on_start,
 	.plugin.stop = on_stop,
+	.plugin.connect = play_on_connect,
+	.plugin.disconnect = play_on_disconnect,
 	.plugin.message = on_message,
 	.plugin.get_actions = get_actions,
 	.plugin.flags = DDB_PLUGIN_FLAG_LOGGING,

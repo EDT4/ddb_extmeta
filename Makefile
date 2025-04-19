@@ -1,7 +1,7 @@
 OUT?=ddb_extmeta.so
 
 CC?=gcc
-CFLAGS+=-Wall -g -fPIC -std=c99 -D_GNU_SOURCE
+CFLAGS+=-O3 -Wall -g -fPIC -std=c99 -D_GNU_SOURCE
 LDFLAGS+=-shared
 
 SRC_DIR?=src

@@ -14,15 +14,15 @@ CREATE TABLE IF NOT EXISTS "Play" (
 	"id" INT NOT NULL PRIMARY KEY,
 	"plays" INT NOT NULL DEFAULT 0,
 	"skips" INT NOT NULL DEFAULT 0,
-	"duration" INT NOT NULL DEFAULT 0,
+	"duration" REAL NOT NULL DEFAULT 0.0,
 	FOREIGN KEY ("id") REFERENCES "Track" ("id")
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS "Plays" (
 	"id" INT NOT NULL,
 	"timestamp" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	"duration" INT NOT NULL DEFAULT 0,
-	"ratio" REAL NOT NULL DEFAULT 0.0,
+	"duration" REAL NOT NULL,
+	"ratio" REAL NOT NULL,
 	FOREIGN KEY ("id") REFERENCES "Track" ("id")
 );
 
@@ -104,10 +104,7 @@ CREATE TRIGGER IF NOT EXISTS "PlaysData_insert"
 				NEW."duration" IS NOT NULL AND
 				NEW."ratio" IS NOT NULL AND
 				T."path" = NEW."path" AND
-				T."sub" = NEW."sub"
-			ON CONFLICT DO UPDATE SET
-				"duration" = NEW."duration",
-				"ratio" = NEW."ratio";
+				T."sub" = NEW."sub";
 	END;
 
 CREATE TRIGGER IF NOT EXISTS "Plays_insert"
@@ -119,7 +116,7 @@ CREATE TRIGGER IF NOT EXISTS "Plays_insert"
   			(NEW."ratio" <= 0.95),
   			NEW."duration"
   		) ON CONFLICT DO UPDATE SET
-  			"plays"    = "plays"+(NEW."ratio" >= 0.5 OR NEW."duration" > 180),
-  			"skips"    = "skips"+(NEW."ratio" <= 0.95),
-  			"duration" = "duration"+NEW."duration";
+  			"plays"    = "plays" + (NEW."ratio" >= 0.5 OR NEW."duration" > 180),
+  			"skips"    = "skips" + (NEW."ratio" <= 0.95),
+  			"duration" = "duration" + NEW."duration";
 	END;

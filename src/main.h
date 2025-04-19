@@ -8,5 +8,6 @@
 
 extern DB_functions_t *deadbeef;
 extern DB_misc_t plugin;
+extern ext_db edb;
 
 #endif

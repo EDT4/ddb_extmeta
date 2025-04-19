@@ -18,6 +18,7 @@ typedef struct{
 int db_init(ext_db* edb,const char *sqlite_filepath);
 void db_finish(ext_db* edb);
 int db_push_item_tags(ext_db* edb,ddb_playItem_t *item,int rating);
+int db_push_item_play(ext_db* edb,ddb_playItem_t *item,double play_duration);
 int db_fetch_item_tags(ext_db* edb,ddb_playItem_t *item);
 int db_fetch_playlist_items_tags(ext_db* edb,ddb_playlist_t *plt);
 void db_transaction_begin(ext_db* edb);
