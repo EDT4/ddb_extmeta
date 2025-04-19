@@ -92,6 +92,7 @@ void db_finish(ext_db* edb){
 
 /**
  * Set (upload?) the rating of the given playlist item in the database.
+ * It will also set the id if it is not set yet.
  * @param  item
  * @param  rating
  * @return 0 if successful.
@@ -99,10 +100,11 @@ void db_finish(ext_db* edb){
 int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
-	if(id){ //Having an id means that it is in the database, has been fetched before and one can simply insert into the table.
+
+	if(id){ //Having an id means that it is in the database, has been fetched before and one can simply update.
 		stmt = edb->rating_update_stmt;
 		sqlite3_bind_text(stmt,2,id,strlen(id),SQLITE_STATIC);
-	}else{ //Not having an id means that its uri and subtrack must be located in the database first.
+	}else{ //Not having an id means that the id is not in the database, so insert instead.
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
 		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
@@ -111,20 +113,20 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		sqlite3_bind_text(stmt,2,uri,strlen(uri),SQLITE_STATIC);
 		sqlite3_bind_int(stmt,3,subtrack? atoi(subtrack):0);
 	}
+
 	sqlite3_bind_int(stmt,1,rating);
 
 	int ret = sqlite3_step(stmt);
 	switch(ret){
-		case SQLITE_DONE:
-			break;
-		default:
-			fprintf(stderr,"Error when stepping update (%i): %s\n",ret,sqlite3_errmsg(edb->db));
+		case SQLITE_DONE: break;
+		default: fprintf(stderr,"Error when stepping update (%i): %s\n",ret,sqlite3_errmsg(edb->db));
 	}
+
 	sqlite3_reset(stmt);
 
 	//If inserted for the first time, fetch the id and all the data. Otherwise, the consequent times will attempt to insert again when it should update.
-	//TODO: Maybe there is a better way of doing this? Like getting the id from inserted row?
-	if(!id) db_fetch_item_tags(edb,deadbeef,item);
+	//TODO: Maybe there is a better way of doing this? Like getting the id from inserted row? But how?
+	//if(!id) db_fetch_item_tags(edb,deadbeef,item);
 
 	return 0;
 }
@@ -136,6 +138,7 @@ int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
+
 	if(id){
 		stmt = edb->plays_insert_stmt;
 		sqlite3_bind_text(stmt,2,id,strlen(id),SQLITE_STATIC);
@@ -148,17 +151,18 @@ int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		sqlite3_bind_text(stmt,2,uri,strlen(uri),SQLITE_STATIC);
 		sqlite3_bind_int(stmt,3,subtrack? atoi(subtrack):0);
 	}
+
 	sqlite3_bind_int(stmt,1,play_duration);
 	sqlite3_bind_double(stmt,2,((double)play_duration)/(double)atoi(duration));
 
 	int ret = sqlite3_step(stmt);
 	switch(ret){
-		case SQLITE_DONE:
-			break;
-		default:
-			fprintf(stderr,"Error when stepping play (%i): %s\n",ret,sqlite3_errmsg(edb->db));
+		case SQLITE_DONE: break;
+		default: fprintf(stderr,"Error when stepping play (%i): %s\n",ret,sqlite3_errmsg(edb->db));
 	}
+
 	sqlite3_reset(stmt);
+
 	return 0;
 }
 

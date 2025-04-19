@@ -83,15 +83,31 @@ CREATE TRIGGER IF NOT EXISTS "Metadata_update_rating"
 CREATE TRIGGER IF NOT EXISTS "Metadata_insert"
 	INSTEAD OF INSERT ON "Metadata"
 	BEGIN
-		INSERT INTO "Track" ("path","sub")  SELECT NEW."path",NEW."sub";
-		INSERT INTO "Rating"("id","rating") SELECT last_insert_rowid(),NEW."rating" WHERE NEW."rating" IS NOT NULL;
+		INSERT INTO "Track" ("path","sub") SELECT NEW."path",NEW."sub" ON CONFLICT DO NOTHING;
+		INSERT INTO "Rating"("id","rating")
+			SELECT T."id",NEW."rating" FROM "Track" T
+			WHERE
+				NEW."rating" IS NOT NULL AND
+				T."path" = NEW."path" AND
+				T."sub" = NEW."sub"
+			ON CONFLICT DO UPDATE SET
+				"rating" = NEW."rating";
 	END;
 
 CREATE TRIGGER IF NOT EXISTS "PlaysData_insert"
 	INSTEAD OF INSERT ON "PlaysData"
 	BEGIN
-		INSERT INTO "Track"("path","sub") SELECT NEW."path",NEW."sub";
-		INSERT INTO "Plays"("id","duration","ratio") VALUES (last_insert_rowid(),NEW."duration",NEW."ratio");
+		INSERT INTO "Track"("path","sub") SELECT NEW."path",NEW."sub" ON CONFLICT DO NOTHING;
+		INSERT INTO "Plays"("id","duration","ratio")
+			SELECT T."id",NEW."duration",NEW."ratio" FROM "Track" T
+			WHERE
+				NEW."duration" IS NOT NULL AND
+				NEW."ratio" IS NOT NULL AND
+				T."path" = NEW."path" AND
+				T."sub" = NEW."sub"
+			ON CONFLICT DO UPDATE SET
+				"duration" = NEW."duration",
+				"ratio" = NEW."ratio";
 	END;
 
 CREATE TRIGGER IF NOT EXISTS "Plays_insert"
@@ -103,7 +119,7 @@ CREATE TRIGGER IF NOT EXISTS "Plays_insert"
   			(NEW."ratio" <= 0.95),
   			NEW."duration"
   		) ON CONFLICT DO UPDATE SET
-  			"plays"    = "plays"+(NEW."ratio" >= 0.5 OR NEW."duration" > 120),
+  			"plays"    = "plays"+(NEW."ratio" >= 0.5 OR NEW."duration" > 180),
   			"skips"    = "skips"+(NEW."ratio" <= 0.95),
   			"duration" = "duration"+NEW."duration";
 	END;
