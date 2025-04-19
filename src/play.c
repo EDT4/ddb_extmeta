@@ -24,7 +24,8 @@ int play_on_connect(void){
 }
 
 int play_on_disconnect(void){
-	deadbeef->vis_waveform_unlisten(&data);
+	//TODO: Why not? With this, the program exits with "illegal hardware instruction".
+	//deadbeef->vis_waveform_unlisten(&data);
 	return 0;
 }
 

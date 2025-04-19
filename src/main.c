@@ -1,7 +1,7 @@
 //make && cp out/ddb_extmeta.so ~/.local/lib/deadbeef/ && deadbeef
 #include <deadbeef/deadbeef.h>
 #include <string.h>
-#include "dynarray.h"
+#include <stdlib.h>
 #include "db.h"
 #include "main.h"
 #include "play.h"

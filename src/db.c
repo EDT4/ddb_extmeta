@@ -30,33 +30,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 		return 1;
 	}
 
-	//Query the columns that will be used as metadata (for extensibility if there is an existing structure).
-	/*
-	sqlite3_stmt *columns_stmt = NULL;
-	if(sqlite3_prepare_v2(edb->db,"SELECT path FROM pragma_table_info('Metadata') WHERE cid > 0",-1,&columns_stmt,NULL) == SQLITE_OK){
-		column_names = dynarray_alloc(sizeof(string*),10);
-		if(!column_names){
-			ERROR("Error allocating space for columns\n");
-			return 1;
-		}
-		int ret;
-		while((ret = sqlite3_step(columns_stmt)) == SQLITE_ROW){
-			string **column_name = dynarray_postpend(&column_names,sizeof(string*));
-			*column_name = string_alloc(sqlite3_column_bytes(columns_stmt,0));
-			memcpy((*column_name)->data,sqlite3_column_text(columns_stmt,0),(*column_name)->len);
-		}
-		if(ret != SQLITE_DONE){
-			ERROR("Error when stepping columns (%i).\n",ret);
-		}
-	}else{
-		ERROR("Error fetching columns: %s\n",sqlite3_errmsg(edb->db));
-		return 1;
-	}
-	sqlite3_finalize(columns_stmt); //No-op if NULL.
-	*/
-
 	//Prepare the query statements.
-	//TODO: INSERT INTO Play("path","sub") VALUES(?,?) ON CONFLICT DO UPDATE SET count=count+1;
 	if(sqlite3_prepare_v3(edb->db,"SELECT \"id\",\"rating\",\"play_count\",\"play_duration\",\"skip_count\" FROM \"Metadata\" WHERE \"path\" = ? AND \"sub\" = ?",-1,SQLITE_PREPARE_PERSISTENT,&edb->fetch_stmt           ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"SELECT        \"rating\",\"play_count\",\"play_duration\",\"skip_count\" FROM \"Metadata\" WHERE \"id\" = ?"                  ,-1,SQLITE_PREPARE_PERSISTENT,&edb->id_fetch_stmt        ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Metadata\" (\"rating\",\"path\",\"sub\") VALUES (?,?,?)"                                                        ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_insert_stmt   ,NULL) != SQLITE_OK
@@ -73,12 +47,6 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 }
 
 void db_finish(ext_db* edb){
-	/*if(column_names){
-		for(size_t i=0; i<column_names->len; i+=1){
-			free(*(string**)dynarray_index(column_names,sizeof(string*),i));
-		}
-		free(column_names); //No-op if NULL.
-	}*/
 	//No-ops if NULL.
 	sqlite3_finalize(edb->id_fetch_stmt);
 	sqlite3_finalize(edb->fetch_stmt);
