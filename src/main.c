@@ -4,6 +4,7 @@
 #include "dynarray.h"
 #include "db.h"
 
+//TODO: Is it possible to enable the log for a plugin somewhere? Where?
 #define ERROR(...) { deadbeef->log_detailed(&plugin.plugin,DDB_LOG_LAYER_DEFAULT,__VA_ARGS__); }
 
 static DB_functions_t *deadbeef;
@@ -99,11 +100,10 @@ static int update_duplicates(ddb_playlist_t *plt,ddb_playItem_t *item,void(*f)(d
 static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,void(*on_single)(ddb_playItem_t*,void*),void(*on_every)(ddb_playItem_t*,void*),void* user_data){
 	switch(ctx){
 		case DDB_ACTION_CTX_NOWPLAYING: {
-			deadbeef->pl_lock();
-
 			//Update the currently playing track.
 			DB_playItem_t *item = deadbeef->streamer_get_playing_track();
 			if(item){
+				deadbeef->pl_lock();
 				on_every(item,user_data); //TODO: Duplicated call in update_duplicates if executed
 				on_single(item,user_data);
 
@@ -125,6 +125,7 @@ static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,v
 				ddb_playItem_t **items;
 				size_t item_count = deadbeef->plt_get_selected_items(plt,&items);
 
+				deadbeef->pl_lock();
 				db_transaction_begin(&edb); //For performance. A write transaction writes to disc, so it is faster to delay the disc IO until all the data has been transferred.
 				for(size_t i=0; i<item_count; i+=1){
 					on_every(items[i],user_data);
@@ -136,6 +137,7 @@ static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,v
 					deadbeef->pl_item_unref(items[i]);
 				}
 				db_transaction_commit(&edb);
+				deadbeef->pl_unlock();
 
 				if(item_count > 0) free(items);
 				deadbeef->plt_unref(plt);

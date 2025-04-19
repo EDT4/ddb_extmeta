@@ -105,11 +105,10 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
 		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
-		if(!subtrack){fprintf(stderr,"Error finding subtrack on item.");return 1;}
 
 		stmt = edb->rating_insert_stmt;
 		sqlite3_bind_text(stmt,2,uri,strlen(uri),SQLITE_STATIC);
-		sqlite3_bind_text(stmt,3,subtrack,strlen(subtrack),SQLITE_STATIC);
+		sqlite3_bind_int(stmt,3,subtrack? atoi(subtrack):0);
 	}
 	sqlite3_bind_int(stmt,1,rating);
 
@@ -138,11 +137,10 @@ int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
 		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
-		if(!subtrack){fprintf(stderr,"Error finding subtrack on item.");return 1;}
 
 		stmt = edb->playsdata_insert_stmt;
 		sqlite3_bind_text(stmt,2,uri,strlen(uri),SQLITE_STATIC);
-		sqlite3_bind_text(stmt,3,subtrack,strlen(subtrack),SQLITE_STATIC);
+		sqlite3_bind_int(stmt,3,subtrack? atoi(subtrack):0);
 	}
 	sqlite3_bind_int(stmt,1,play_duration);
 	sqlite3_bind_double(stmt,2,((double)play_duration)/(double)atoi(duration));
@@ -192,10 +190,9 @@ int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
 		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
-		if(!subtrack){fprintf(stderr,"Error finding subtrack on item.");return 1;}
 
 		sqlite3_bind_text(edb->fetch_stmt,1,uri,strlen(uri),SQLITE_STATIC);
-		sqlite3_bind_int(edb->fetch_stmt,2,atoi(subtrack));
+		sqlite3_bind_int(edb->fetch_stmt,2,subtrack? atoi(subtrack):0);
 
 		int ret = sqlite3_step(edb->fetch_stmt);
 		switch(ret){
