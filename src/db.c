@@ -63,7 +63,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	|| sqlite3_prepare_v3(edb->db,"UPDATE \"Metadata\" SET \"rating\" = ? WHERE \"id\" = ?"                                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_update_stmt   ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Plays\"    (\"duration\",\"ratio\") VALUES (?,?)"                                                               ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_insert_stmt    ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"PlaysData\"(\"duration\",\"ratio\") VALUES (?,?)"                                                               ,-1,SQLITE_PREPARE_PERSISTENT,&edb->playsdata_insert_stmt,NULL) != SQLITE_OK
-	){ //TOOD: Consider having one table of play/skip dates together with a column of the duration of that play. When inserted, increment either play count or skip count in another table (cache of COUNT(*)) depending on the ratio between play duration and skip duration.
+	){
 		//In this case, rating_*_stmt becomes NULL.
 		fprintf(stderr,"Error preparing statement for database: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
@@ -99,10 +99,10 @@ void db_finish(ext_db* edb){
 int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
-	if(id){
+	if(id){ //Having an id means that it is in the database, has been fetched before and one can simply insert into the table.
 		stmt = edb->rating_update_stmt;
 		sqlite3_bind_text(stmt,2,id,strlen(id),SQLITE_STATIC);
-	}else{
+	}else{ //Not having an id means that its uri and subtrack must be located in the database first.
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
 		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
@@ -121,6 +121,11 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 			fprintf(stderr,"Error when stepping update (%i): %s\n",ret,sqlite3_errmsg(edb->db));
 	}
 	sqlite3_reset(stmt);
+
+	//If inserted for the first time, fetch the id and all the data. Otherwise, the consequent times will attempt to insert again when it should update.
+	//TODO: Maybe there is a better way of doing this? Like getting the id from inserted row?
+	if(!id) db_fetch_item_tags(edb,deadbeef,item);
+
 	return 0;
 }
 
