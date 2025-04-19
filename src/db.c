@@ -4,6 +4,7 @@
 #include <sqlite3.h>
 #include "db.h"
 //#include "dynarray.h"
+#include "main.h"
 
 int db_init(ext_db* edb,const char *sqlite_filepath){
 	edb->db                    = NULL;
@@ -15,9 +16,9 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	edb->playsdata_insert_stmt = NULL;
 
 	//Connect to database.
-	fprintf(stderr,"Opening database at: %s\n",sqlite_filepath);
+	LOG("Opening database at: %s\n",sqlite_filepath);
 	if(sqlite3_open(sqlite_filepath,&edb->db) != SQLITE_OK){
-		fprintf(stderr,"Error opening database: %s\n",sqlite3_errmsg(edb->db));
+		ERROR("Error opening database: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
 	}
 
@@ -26,7 +27,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 		#include "../out/structure.sql"
 		//TODO: Playlist add/removal date
 	,0,0,NULL) != SQLITE_OK){
-		fprintf(stderr,"Error creating database: %s\n",sqlite3_errmsg(edb->db));
+		ERROR("Error creating database: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
 	}
 
@@ -36,7 +37,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	if(sqlite3_prepare_v2(edb->db,"SELECT path FROM pragma_table_info('Metadata') WHERE cid > 0",-1,&columns_stmt,NULL) == SQLITE_OK){
 		column_names = dynarray_alloc(sizeof(string*),10);
 		if(!column_names){
-			fprintf(stderr,"Error allocating space for columns\n");
+			ERROR("Error allocating space for columns\n");
 			return 1;
 		}
 		int ret;
@@ -46,10 +47,10 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 			memcpy((*column_name)->data,sqlite3_column_text(columns_stmt,0),(*column_name)->len);
 		}
 		if(ret != SQLITE_DONE){
-			fprintf(stderr,"Error when stepping columns (%i).\n",ret);
+			ERROR("Error when stepping columns (%i).\n",ret);
 		}
 	}else{
-		fprintf(stderr,"Error fetching columns: %s\n",sqlite3_errmsg(edb->db));
+		ERROR("Error fetching columns: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
 	}
 	sqlite3_finalize(columns_stmt); //No-op if NULL.
@@ -65,7 +66,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"PlaysData\"(\"duration\",\"ratio\") VALUES (?,?)"                                                               ,-1,SQLITE_PREPARE_PERSISTENT,&edb->playsdata_insert_stmt,NULL) != SQLITE_OK
 	){
 		//In this case, rating_*_stmt becomes NULL.
-		fprintf(stderr,"Error preparing statement for database: %s\n",sqlite3_errmsg(edb->db));
+		ERROR("Error preparing statement for database: %s\n",sqlite3_errmsg(edb->db));
 		return 1;
 	}
 
@@ -97,7 +98,7 @@ void db_finish(ext_db* edb){
  * @param  rating
  * @return 0 if successful.
  */
-int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
+int db_push_item_tags(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
 
@@ -106,7 +107,7 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		sqlite3_bind_text(stmt,2,id,strlen(id),SQLITE_STATIC);
 	}else{ //Not having an id means that the id is not in the database, so insert instead.
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
-		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
+		if(!uri){ERROR("Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
 
 		stmt = edb->rating_insert_stmt;
@@ -119,7 +120,7 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 	int ret = sqlite3_step(stmt);
 	switch(ret){
 		case SQLITE_DONE: break;
-		default: fprintf(stderr,"Error when stepping update (%i): %s\n",ret,sqlite3_errmsg(edb->db));
+		default: ERROR("Error when stepping update (%i): %s\n",ret,sqlite3_errmsg(edb->db));
 	}
 
 	sqlite3_reset(stmt);
@@ -132,9 +133,9 @@ int db_push_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 }
 
 //TODO: Almost the smae as `db_push_item_tags`. Generalise.
-int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,int play_duration){
+int db_push_item_play(ext_db* edb,ddb_playItem_t *item,int play_duration){
 	const char *duration = deadbeef->pl_find_meta(item,":DURATION");
-	if(!duration){fprintf(stderr,"Error finding duration on item.");return 1;}
+	if(!duration){ERROR("Error finding duration on item.");return 1;}
 
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
@@ -144,7 +145,7 @@ int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 		sqlite3_bind_text(stmt,2,id,strlen(id),SQLITE_STATIC);
 	}else{
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
-		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
+		if(!uri){ERROR("Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
 
 		stmt = edb->playsdata_insert_stmt;
@@ -158,7 +159,7 @@ int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
 	int ret = sqlite3_step(stmt);
 	switch(ret){
 		case SQLITE_DONE: break;
-		default: fprintf(stderr,"Error when stepping play (%i): %s\n",ret,sqlite3_errmsg(edb->db));
+		default: ERROR("Error when stepping play (%i): %s\n",ret,sqlite3_errmsg(edb->db));
 	}
 
 	sqlite3_reset(stmt);
@@ -172,7 +173,7 @@ int db_push_item_play(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item,
  * @param  item
  * @return 0 if successful.
  */
-int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item){
+int db_fetch_item_tags(ext_db* edb,ddb_playItem_t *item){
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	if(id){
 		sqlite3_bind_text(edb->id_fetch_stmt,1,id,strlen(id),SQLITE_STATIC);
@@ -193,12 +194,12 @@ int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item
 				deadbeef->pl_delete_meta(item,":skip_count");
 				break;
 			default: //Some kind of error.
-				fprintf(stderr,"Error when stepping fetch (%i) for #%s: %s\n",ret,id,sqlite3_errmsg(edb->db));
+				ERROR("Error when stepping fetch (%i) for #%s: %s\n",ret,id,sqlite3_errmsg(edb->db));
 		}
 		sqlite3_reset(edb->id_fetch_stmt);
 	}else{
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
-		if(!uri){fprintf(stderr,"Error finding URI on item.");return 1;}
+		if(!uri){ERROR("Error finding URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
 
 		sqlite3_bind_text(edb->fetch_stmt,1,uri,strlen(uri),SQLITE_STATIC);
@@ -221,7 +222,7 @@ int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item
 				deadbeef->pl_delete_meta(item,":skip_count");
 				break;
 			default: //Some kind of error.
-				fprintf(stderr,"Error when stepping fetch (%i) for %s: %s\n",ret,uri,sqlite3_errmsg(edb->db));
+				ERROR("Error when stepping fetch (%i) for %s: %s\n",ret,uri,sqlite3_errmsg(edb->db));
 		}
 		sqlite3_reset(edb->fetch_stmt);
 	}
@@ -235,7 +236,7 @@ int db_fetch_item_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playItem_t *item
  * @param  plt
  * @return 0 if successful.
  */
-int db_fetch_playlist_items_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playlist_t *plt){
+int db_fetch_playlist_items_tags(ext_db* edb,ddb_playlist_t *plt){
 	int out = 0;
 	ddb_playItem_t **items;
 	size_t item_count = deadbeef->plt_get_items(plt,&items);
@@ -243,7 +244,7 @@ int db_fetch_playlist_items_tags(ext_db* edb,DB_functions_t *deadbeef,ddb_playli
 		for(size_t j=0; j<item_count; j++){
 			//TODO: Performance? Is it possible to bulk-select? Would it be better to create one large query? Either an unprepared one or by inserting a temporary table with the keys and selecting from that?
 			//See https://sqlite.org/carray.html and https://stackoverflow.com/questions/4788724/sqlite-bind-list-of-values-to-where-col-in-prm
-			out = db_fetch_item_tags(edb,deadbeef,items[j]);
+			out = db_fetch_item_tags(edb,items[j]);
 			deadbeef->pl_item_unref(items[j]);
 			if(out) continue;
 		}

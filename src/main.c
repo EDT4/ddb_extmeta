@@ -3,14 +3,11 @@
 #include <string.h>
 #include "dynarray.h"
 #include "db.h"
+#include "main.h"
 
-//TODO: Is it possible to enable the log for a plugin somewhere? Where?
-#define ERROR(...) { deadbeef->log_detailed(&plugin.plugin,DDB_LOG_LAYER_DEFAULT,__VA_ARGS__); }
-
-static DB_functions_t *deadbeef;
-static DB_misc_t plugin;
+DB_functions_t *deadbeef;
+DB_misc_t plugin;
 static ext_db edb;
-
 static int fileadded_listener_id = 0; //A valid id is positive as seen by playlist.c/listen_file_added.
 
 /**
@@ -20,7 +17,7 @@ static int fileadded_listener_id = 0; //A valid id is positive as seen by playli
 static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
 	if(data->visibility == 0){
 		deadbeef->pl_lock();
-		db_fetch_item_tags(&edb,deadbeef,data->track);
+		db_fetch_item_tags(&edb,data->track);
 		deadbeef->pl_unlock();
 	}
 	return 0;
@@ -61,7 +58,7 @@ static int on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 			ddb_playlist_t *plt = deadbeef->plt_get_curr();
 			if(plt){
 				deadbeef->pl_lock();
-				db_fetch_playlist_items_tags(&edb,deadbeef,plt);
+				db_fetch_playlist_items_tags(&edb,plt);
 				deadbeef->plt_unref(plt);
 				deadbeef->pl_unlock();
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
@@ -162,7 +159,7 @@ static int action_on_items(DB_plugin_action_t *action,ddb_action_context_t ctx,v
 }
 
 void rate_item_every_callback(ddb_playItem_t *item,void* rating){deadbeef->pl_set_meta_int(item,":rating",*(int*)rating);}
-void rate_item_single_callback(ddb_playItem_t *item,void* rating){db_push_item_tags(&edb,deadbeef,item,*(int*)rating);}
+void rate_item_single_callback(ddb_playItem_t *item,void* rating){db_push_item_tags(&edb,item,*(int*)rating);}
 
 static int action_remove_callback(DB_plugin_action_t *action, ddb_action_context_t ctx){int r = 0; return action_on_items(action,ctx,rate_item_single_callback,rate_item_every_callback,&r);}
 static DB_plugin_action_t action_remove = {
@@ -231,7 +228,7 @@ static DB_plugin_action_t *get_actions(DB_playItem_t *it){
 	return &action_rate0;
 }
 
-static DB_misc_t plugin = {
+DB_misc_t plugin = {
 	.plugin.api_vmajor = DB_API_VERSION_MAJOR,
 	.plugin.api_vminor = DB_API_VERSION_MINOR,
 	.plugin.version_major = 1,
@@ -245,6 +242,7 @@ static DB_misc_t plugin = {
 	.plugin.stop = on_stop,
 	.plugin.message = on_message,
 	.plugin.get_actions = get_actions,
+	.plugin.flags = DDB_PLUGIN_FLAG_LOGGING,
 };
 
 DB_plugin_t *ddb_extmeta_load(DB_functions_t *api){
