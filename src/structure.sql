@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS "Track" (
 -- Rating data for each track.
 CREATE TABLE IF NOT EXISTS "Rating" (
 	"id"     INT NOT NULL PRIMARY KEY,
-	"rating" INT,
+	"rating" INT NOT NULL,
 	FOREIGN KEY ("id") REFERENCES "Track" ("id")
 ) WITHOUT ROWID;
 

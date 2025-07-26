@@ -33,6 +33,8 @@ mkdir_out:
 $(OUT_DIR)/$(OUT): $(OBJS)
 	@echo "Linking"
 	@$(call link, $(OBJS))
+	@echo "Stripping"
+	@strip -K ddb_extmeta_load $(OUT_DIR)/$(OUT)
 	@echo "Done!"
 
 $(OUT_DIR)/%.o: $(SRC_DIR)/%.c

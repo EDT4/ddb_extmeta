@@ -44,6 +44,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	edb->id_fetch_stmt  = NULL;
 	edb->fetch_stmt     = NULL;
 	edb->rating_mod_stmt[MOD_INSERT] = NULL;
+	edb->rating_delete_stmt          = NULL;
 	edb->rating_mod_stmt[MOD_UPDATE] = NULL;
 	edb->plays_mod_stmt[MOD_INSERT]  = NULL;
 	edb->plays_mod_stmt[MOD_UPDATE]  = NULL;
@@ -68,6 +69,7 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	|| sqlite3_prepare_v3(edb->db,"SELECT        \"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\" FROM \"Metadata\" WHERE \"id\" = ?"                  ,-1,SQLITE_PREPARE_PERSISTENT,&edb->id_fetch_stmt              ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Metadata\" (\"rating\",\"path\",\"sub\") VALUES (?3,?1,?2)"                                                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_mod_stmt[MOD_INSERT],NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"UPDATE \"Metadata\" SET \"rating\" = ?3 WHERE \"id\" = ?1"                                                                                                     ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_mod_stmt[MOD_UPDATE],NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,"DELETE FROM \"Rating\" WHERE \"id\" = ?1"                                                                                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_delete_stmt         ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"PlaysData\"(\"duration\",\"ratio\",\"path\",\"sub\") VALUES (?3,?4,?1,?2)"                                                                       ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_mod_stmt[MOD_INSERT] ,NULL) != SQLITE_OK
 	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Plays\"    (\"duration\",\"ratio\",\"id\") VALUES (?3,?4,?1)"                                                                                    ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_mod_stmt[MOD_UPDATE] ,NULL) != SQLITE_OK
 	){
@@ -85,6 +87,7 @@ void db_finish(ext_db* edb){
 	sqlite3_finalize(edb->fetch_stmt);
 	sqlite3_finalize(edb->rating_mod_stmt[MOD_INSERT]);
 	sqlite3_finalize(edb->rating_mod_stmt[MOD_UPDATE]);
+	sqlite3_finalize(edb->rating_delete_stmt);
 	sqlite3_finalize(edb->plays_mod_stmt[MOD_INSERT]);
 	sqlite3_finalize(edb->plays_mod_stmt[MOD_UPDATE]);
 
@@ -122,10 +125,11 @@ int db_push_item_rating(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Wh
  * @return 0 if successful.
  */
 int db_remove_item_rating(ext_db* edb,ddb_playItem_t *item){
-	sqlite3_stmt *stmt = db_item_mod_stmt(edb->rating_mod_stmt,item);
-	if(!stmt){return 1;}
-	sqlite3_bind_null(stmt,3);
+	sqlite3_stmt *stmt = edb->rating_delete_stmt;
+	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
+	if(!id){return 1;} //Not having an id means that it is not in the database, so there is no rating.
 
+	sqlite3_bind_text(stmt,1,id,strlen(id),SQLITE_STATIC);
 	int ret = sqlite3_step(stmt);
 	switch(ret){
 		case SQLITE_DONE: break;
@@ -213,7 +217,7 @@ int db_fetch_item_tags(ext_db* edb,ddb_playItem_t *item){
 			case SQLITE_ROW: //There is a result.
 				item_tags_set(
 					item,
-					sqlite3_column_int(edb->id_fetch_stmt,0),
+					sqlite3_column_type(edb->id_fetch_stmt,0) != SQLITE_NULL? sqlite3_column_int(edb->id_fetch_stmt,0) : RATING_INVALID,
 					sqlite3_column_int(edb->id_fetch_stmt,1),
 					sqlite3_column_int(edb->id_fetch_stmt,2),
 					sqlite3_column_int(edb->id_fetch_stmt,3),
@@ -242,7 +246,7 @@ int db_fetch_item_tags(ext_db* edb,ddb_playItem_t *item){
 				deadbeef->pl_set_meta_int(item,":EXTMETAID",sqlite3_column_int(edb->fetch_stmt,0));
 				item_tags_set(
 					item,
-					sqlite3_column_int(edb->fetch_stmt,1),
+					sqlite3_column_type(edb->id_fetch_stmt,1) != SQLITE_NULL? sqlite3_column_int(edb->id_fetch_stmt,1) : RATING_INVALID,
 					sqlite3_column_int(edb->fetch_stmt,2),
 					sqlite3_column_int(edb->fetch_stmt,3),
 					sqlite3_column_int(edb->fetch_stmt,4),

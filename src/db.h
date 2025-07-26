@@ -9,6 +9,7 @@ typedef struct{
 	sqlite3_stmt *id_fetch_stmt;
 	sqlite3_stmt *fetch_stmt;
 	sqlite3_stmt *rating_mod_stmt[2];
+	sqlite3_stmt *rating_delete_stmt;
 	sqlite3_stmt *plays_mod_stmt[2];
 	//dynarray *column_names = NULL;
 } ext_db;
