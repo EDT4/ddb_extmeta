@@ -70,6 +70,7 @@ int play_on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 				db_fetch_item_tags(&edb,item);
 				deadbeef->pl_unlock();
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
+				//TODO: Maybe use DB_EV_TRACKINFOCHANGED instead
 			}
 		}	break;
 	}

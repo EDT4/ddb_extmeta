@@ -1,0 +1,1 @@
+//TODO: Skip tag that skips songs. This should probably be its own plugin though. It just has to be able to read the tags, not modify them. But support for a skip tag in the db would be nice. Custom named tags in general?
