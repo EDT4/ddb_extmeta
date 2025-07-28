@@ -3,6 +3,9 @@
 
 #include <deadbeef/deadbeef.h>
 
+void item_play_unset(ddb_playItem_t *item);
+void item_play_set(ddb_playItem_t *item,int play_count,int play_duration,int skip_count,const unsigned char *first_played,const unsigned char *last_played);
+
 int play_on_connect(void);
 int play_on_disconnect(void);
 void play_on_waveform(void *ctx,const ddb_audio_data_t *data);

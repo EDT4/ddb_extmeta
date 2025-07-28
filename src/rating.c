@@ -7,6 +7,87 @@
 #include "main.h"
 #include "util.h"
 
+///////////////////////////////////////////////////////////////////////////////
+// Functions for setting/unsetting the rating of tracks.
+//
+
+/**
+ * Sets (uploads) the rating of the given playlist item in the database.
+ * Must be used inside of an explicit pl_lock/unlock block.
+ * It will also set the id if it is not set yet.
+ * @param  item
+ * @param  rating
+ * @return 0 if successful.
+ */
+int db_item_rating_set(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
+	sqlite3_stmt *stmt = db_item_mod_stmt(edb->rating_mod_stmt,item);
+	if(!stmt){return 1;}
+	sqlite3_bind_int(stmt,3,rating);
+
+	int ret = sqlite3_step(stmt);
+	switch(ret){
+		case SQLITE_DONE: break;
+		default: ERROR("Error when stepping rating (%i): %s\n",ret,sqlite3_errmsg(edb->db));
+	}
+
+	sqlite3_reset(stmt);
+
+	return 0;
+}
+
+/**
+ * Removes the rating of the given playlist item in the database.
+ * Must be used inside of an explicit pl_lock/unlock block.
+ * @param  item
+ * @return 0 if successful.
+ */
+int db_item_rating_unset(ext_db* edb,ddb_playItem_t *item){
+	sqlite3_stmt *stmt = edb->rating_delete_stmt;
+	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
+	if(!id){return 1;} //Not having an id means that it is not in the database, so there is no rating.
+
+	sqlite3_bind_text(stmt,1,id,strlen(id),SQLITE_STATIC);
+	int ret = sqlite3_step(stmt);
+	switch(ret){
+		case SQLITE_DONE: break;
+		default: ERROR("Error when stepping rating removal (%i): %s\n",ret,sqlite3_errmsg(edb->db));
+	}
+
+	sqlite3_reset(stmt);
+
+	return 0;
+}
+
+/**
+ * Sets the rating metadata of the given playlist item.
+ * @param item
+ * @param rating
+ */
+void item_rating_set(ddb_playItem_t *item,int rating){
+	bool rating_valid = is_rating_valid(rating);
+	int rating_index = rating_valid? rating_star_index(rating) : 0;
+
+	deadbeef->pl_replace_meta(item,":rating_stars_fixed",rating_stars_fixed[rating_index]);
+	if(rating_valid){
+		deadbeef->pl_set_meta_int(item,":rating",rating);
+		deadbeef->pl_replace_meta(item,":rating_stars",rating_stars[rating_index]);
+	}
+}
+
+/**
+ * Removes the rating metadata of the given playlist item.
+ * @param item
+ */
+void item_rating_unset(ddb_playItem_t *item){
+	deadbeef->pl_delete_meta(item,":rating");
+	deadbeef->pl_delete_meta(item,":rating_stars_fixed");
+	deadbeef->pl_delete_meta(item,":rating_stars");
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// String data for displaying the rating as stars in track metadata.
+//
+
 const char* const rating_stars_fixed[11] = {
 	"☆☆☆☆☆",
 	"⯪☆☆☆☆",
@@ -35,21 +116,25 @@ const char* const rating_stars[11] = {
 	"★★★★★",
 };
 
+///////////////////////////////////////////////////////////////////////////////
+// Actions for the context menues.
+//
+
 static void rate_item_callback(ddb_playItem_t *item,void* rating){
-	db_push_item_rating(&edb,item,*(int*)rating);
-	item_rate(item,*(int*)rating);
+	db_item_rating_set(&edb,item,*(int*)rating);
+	item_rating_set(item,*(int*)rating);
 }
 static void unrate_item_callback(ddb_playItem_t *item,void* data){
-	db_remove_item_rating(&edb,item);
-	item_unrate(item);
+	db_item_rating_unset(&edb,item);
+	item_rating_unset(item);
 }
 
 static int action_remove_callback(DB_plugin_action_t *action,ddb_action_context_t ctx){return action_foreach_item(ctx,unrate_item_callback,NULL);}
-static int action_rate5_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING5; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate4_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING4; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate3_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING3; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate2_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING2; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate1_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING1; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate5_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING5_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate4_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING4_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate3_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING3_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate2_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING2_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate1_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING1_5; return action_foreach_item(ctx,rate_item_callback,&r);}
 
 static int action_rate_global_state = 0; //TODO: An alternative would be nested function on an executable stack
 static void action_rate_scale_set_param(const char *key,const char *value){
@@ -81,9 +166,9 @@ static int action_rate_scale5_callback(DB_plugin_action_t *action,ddb_action_con
 	if(gui_plugin->run_dialog(&dialog,1<<ddb_button_ok | 1<<ddb_button_cancel,&action_rate_scale_on_button,NULL) == ddb_button_ok){
 		deadbeef->pl_lock();
 		if(1 <= action_rate_global_state && action_rate_global_state <= 5){
-			item_rate(item,RATING_FROM_5SCALE(action_rate_global_state));
+			item_rating_set(item,RATING_FROM_5SCALE(action_rate_global_state));
 		}else if(action_rate_global_state == 0){
-			item_unrate(item);
+			item_rating_unset(item);
 		}
 		deadbeef->pl_unlock();
 		deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);
@@ -116,9 +201,9 @@ static int action_rate_scale100_callback(DB_plugin_action_t *action,ddb_action_c
 	if(gui_plugin->run_dialog(&dialog,1<<ddb_button_ok | 1<<ddb_button_cancel,&action_rate_scale_on_button,NULL) == ddb_button_ok){
 		deadbeef->pl_lock();
 		if(1 <= action_rate_global_state && action_rate_global_state <= 100){
-			item_rate(item,RATING_FROM_SCALE(action_rate_global_state,50,100));
+			item_rating_set(item,RATING_FROM_SCALE(action_rate_global_state,50,100));
 		}else if(action_rate_global_state == 0){
-			item_unrate(item);
+			item_rating_unset(item);
 		}
 		deadbeef->pl_unlock();
 		deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0);

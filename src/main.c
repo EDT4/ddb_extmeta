@@ -19,7 +19,7 @@ static int fileadded_listener_id = 0; //A valid id is positive as seen by playli
 static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
 	if(data->visibility == 0){
 		deadbeef->pl_lock();
-		db_fetch_item_tags(&edb,data->track);
+		db_item_meta_fetch(&edb,data->track);
 		deadbeef->pl_unlock();
 	}
 	return 0;
@@ -30,13 +30,10 @@ static int on_start(void){
 	//The long method of concatenating strings manually.
 	//TODO: This should be configurable
 	const char *path = deadbeef->get_system_dir(DDB_SYS_DIR_CONFIG);
-	size_t path_len = strlen(path);
 	const char sqlite_name[] = "extmeta.sqlite";
-	char* sqlite_path = malloc(sizeof(char) * path_len + sizeof(sqlite_name) + 2);
-	memcpy(sqlite_path,path,path_len);
-	sqlite_path[path_len] = '/';
-	memcpy(sqlite_path + path_len + 1,sqlite_name,sizeof(sqlite_name));
-	sqlite_path[path_len + 1 + sizeof(sqlite_name)] = '\0';
+	const size_t sqlite_path_len = strlen(path) + sizeof(sqlite_name) + 2;
+	char* sqlite_path = malloc(sqlite_path_len);
+	snprintf(sqlite_path,sqlite_path_len,"%s/%s",path,sqlite_name);
 
 	int out = db_init(&edb,sqlite_path);
 	free(sqlite_path);
@@ -61,7 +58,7 @@ static int on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 			ddb_playlist_t *plt = deadbeef->plt_get_curr();
 			if(plt){
 				deadbeef->pl_lock();
-				db_fetch_playlist_items_tags(&edb,plt);
+				db_playlist_items_meta_fetch(&edb,plt);
 				deadbeef->plt_unref(plt);
 				deadbeef->pl_unlock();
 				deadbeef->sendmessage(DB_EV_PLAYLISTCHANGED,0,DDB_PLAYLIST_CHANGE_CONTENT,0); //TODO: Is this required? When does the event fire? Before or after? Is the order undeterministic?
@@ -81,9 +78,12 @@ DB_misc_t plugin = {
 	.plugin.version_major = 1,
 	.plugin.version_minor = 0,
 	.plugin.type = DB_PLUGIN_MISC,
-	.plugin.name = "extmeta",
+	.plugin.name = "External Metadata",
 	.plugin.descr = "Stores metadata externally.",
-	.plugin.copyright = "For private use with no guarantees. Author: E.",
+	.plugin.copyright =
+		"For private use with no guarantees.\n"
+		"\n"
+		"Author: EDT4",
 	.plugin.website = "",
 	.plugin.start = on_start,
 	.plugin.stop = on_stop,
