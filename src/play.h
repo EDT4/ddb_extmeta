@@ -3,8 +3,23 @@
 
 #include <deadbeef/deadbeef.h>
 
-void item_play_unset(ddb_playItem_t *item);
+/**
+ * Sets (uploads) the metadata related to the play count of the given playlist item in the database.
+ * Must be used inside of an explicit pl_lock/unlock block.
+ * It will also set the id if it is not set yet.
+ * @param  item
+ * @param  rating
+ * @return 0 if successful.
+ */
 void item_play_set(ddb_playItem_t *item,int play_count,int play_duration,int skip_count,const unsigned char *first_played,const unsigned char *last_played);
+
+/**
+ * Removes the metadata related to the play count of the given playlist item in the database.
+ * Must be used inside of an explicit pl_lock/unlock block.
+ * @param  item
+ * @return 0 if successful.
+ */
+void item_play_unset(ddb_playItem_t *item);
 
 int play_on_connect(void);
 int play_on_disconnect(void);

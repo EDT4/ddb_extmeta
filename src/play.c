@@ -5,10 +5,9 @@
 
 /**
  * Register that the item (track) has been played for the given duration.
- *
  * Must be used inside of an explicit pl_lock/unlock block.
  */
-int db_item_play_push(ext_db* edb,ddb_playItem_t *item,double play_duration){
+static int db_item_play_push(ext_db* edb,ddb_playItem_t *item,double play_duration){
 	float duration = deadbeef->pl_get_item_duration(item);
 	if(duration <= 0.0){ERROR("Duration on item is invalid: %f",duration); return 1;}
 

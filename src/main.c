@@ -10,7 +10,7 @@
 DB_functions_t *deadbeef;
 DB_misc_t plugin;
 ext_db edb;
-static int fileadded_listener_id = 0; //A valid id is positive as seen by playlist.c/listen_file_added.
+static int fileadded_listener_id = 0; //A valid id is positive as seen in deadbeef/playlist.c/listen_file_added.
 
 /**
  * Handling the event where a file is added to a playlist.

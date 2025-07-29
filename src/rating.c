@@ -19,7 +19,7 @@
  * @param  rating
  * @return 0 if successful.
  */
-int db_item_rating_set(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
+static int db_item_rating_set(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Why not get rating from the item? May have to reorder on_single after update_duplicates instead.
 	sqlite3_stmt *stmt = db_item_mod_stmt(edb->rating_mod_stmt,item);
 	if(!stmt){return 1;}
 	sqlite3_bind_int(stmt,3,rating);
@@ -41,7 +41,7 @@ int db_item_rating_set(ext_db* edb,ddb_playItem_t *item,int rating){ //TODO: Why
  * @param  item
  * @return 0 if successful.
  */
-int db_item_rating_unset(ext_db* edb,ddb_playItem_t *item){
+static int db_item_rating_unset(ext_db* edb,ddb_playItem_t *item){
 	sqlite3_stmt *stmt = edb->rating_delete_stmt;
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	if(!id){return 1;} //Not having an id means that it is not in the database, so there is no rating.
@@ -58,11 +58,6 @@ int db_item_rating_unset(ext_db* edb,ddb_playItem_t *item){
 	return 0;
 }
 
-/**
- * Sets the rating metadata of the given playlist item.
- * @param item
- * @param rating
- */
 void item_rating_set(ddb_playItem_t *item,int rating){
 	bool rating_valid = is_rating_valid(rating);
 	int rating_index = rating_valid? rating_star_index(rating) : 0;
@@ -74,10 +69,6 @@ void item_rating_set(ddb_playItem_t *item,int rating){
 	}
 }
 
-/**
- * Removes the rating metadata of the given playlist item.
- * @param item
- */
 void item_rating_unset(ddb_playItem_t *item){
 	deadbeef->pl_delete_meta(item,":rating");
 	deadbeef->pl_delete_meta(item,":rating_stars_fixed");

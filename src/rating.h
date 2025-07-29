@@ -55,7 +55,17 @@ extern const char* const rating_stars_fixed[11];
 extern const char* const rating_stars[11];
 extern DB_plugin_action_t rating_action_list;
 
+/**
+ * Sets the rating metadata of the given playlist item.
+ * @param item
+ * @param rating
+ */
 void item_rating_set(ddb_playItem_t *item,int rating);
+
+/**
+ * Removes the rating metadata of the given playlist item.
+ * @param item
+ */
 void item_rating_unset(ddb_playItem_t *item);
 
 #endif

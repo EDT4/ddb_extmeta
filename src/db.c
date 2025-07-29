@@ -8,6 +8,14 @@
 #include "rating.h"
 #include "play.h"
 
+#define SQL_FETCH_BY_PATH "SELECT \"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\",\"id\" FROM \"Metadata\" WHERE \"path\" = ?1 AND \"sub\" = ?2"
+#define SQL_FETCH_BY_ID   "SELECT \"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\"        FROM \"Metadata\" WHERE \"id\" = ?1"
+#define SQL_RATING_INSERT "INSERT INTO \"Metadata\" (\"path\",\"sub\",\"rating\") VALUES (?1,?2,?3)"
+#define SQL_RATING_UPDATE "UPDATE \"Metadata\" SET \"rating\" = ?3 WHERE \"id\" = ?1"
+#define SQL_RATING_DELETE "DELETE FROM \"Rating\" WHERE \"id\" = ?1"
+#define SQL_PLAYS_INSERT  "INSERT INTO \"PlaysData\"(\"path\",\"sub\",\"duration\",\"ratio\") VALUES (?1,?2,?3,?4)"
+#define SQL_PLAYS_UPDATE  "INSERT INTO \"Plays\"    (\"id\"          ,\"duration\",\"ratio\") VALUES (?1   ,?3,?4)"
+
 sqlite3_stmt* db_item_mod_stmt(sqlite3_stmt *mod_stmts[2],ddb_playItem_t *item){
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
 	sqlite3_stmt *stmt;
@@ -29,11 +37,11 @@ sqlite3_stmt* db_item_mod_stmt(sqlite3_stmt *mod_stmts[2],ddb_playItem_t *item){
 }
 
 int db_init(ext_db* edb,const char *sqlite_filepath){
-	edb->db             = NULL;
-	edb->id_fetch_stmt  = NULL;
-	edb->fetch_stmt     = NULL;
+	edb->db                             = NULL;
+	edb->fetch_by_id_stmt               = NULL;
+	edb->fetch_by_path_stmt             = NULL;
 	edb->rating_mod_stmt[DB_MOD_INSERT] = NULL;
-	edb->rating_delete_stmt          = NULL;
+	edb->rating_delete_stmt             = NULL;
 	edb->rating_mod_stmt[DB_MOD_UPDATE] = NULL;
 	edb->plays_mod_stmt[DB_MOD_INSERT]  = NULL;
 	edb->plays_mod_stmt[DB_MOD_UPDATE]  = NULL;
@@ -55,13 +63,13 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 
 	//Prepare the query statements.
 	//TODO: The columns of the fetch statements should be fetched at start instead of being hardcoded here
-	if(sqlite3_prepare_v3(edb->db,"SELECT \"id\",\"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\" FROM \"Metadata\" WHERE \"path\" = ? AND \"sub\" = ?",-1,SQLITE_PREPARE_PERSISTENT,&edb->fetch_stmt                    ,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"SELECT        \"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\" FROM \"Metadata\" WHERE \"id\" = ?"                  ,-1,SQLITE_PREPARE_PERSISTENT,&edb->id_fetch_stmt                 ,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Metadata\" (\"rating\",\"path\",\"sub\") VALUES (?3,?1,?2)"                                                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_mod_stmt[DB_MOD_INSERT],NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"UPDATE \"Metadata\" SET \"rating\" = ?3 WHERE \"id\" = ?1"                                                                                                     ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_mod_stmt[DB_MOD_UPDATE],NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"DELETE FROM \"Rating\" WHERE \"id\" = ?1"                                                                                                                      ,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_delete_stmt            ,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"PlaysData\"(\"duration\",\"ratio\",\"path\",\"sub\") VALUES (?3,?4,?1,?2)"                                                                       ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_mod_stmt[DB_MOD_INSERT] ,NULL) != SQLITE_OK
-	|| sqlite3_prepare_v3(edb->db,"INSERT INTO \"Plays\"    (\"duration\",\"ratio\",\"id\") VALUES (?3,?4,?1)"                                                                                    ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_mod_stmt[DB_MOD_UPDATE] ,NULL) != SQLITE_OK
+	if(sqlite3_prepare_v3(edb->db,SQL_FETCH_BY_PATH,-1,SQLITE_PREPARE_PERSISTENT,&edb->fetch_by_path_stmt            ,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,SQL_FETCH_BY_ID  ,-1,SQLITE_PREPARE_PERSISTENT,&edb->fetch_by_id_stmt              ,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,SQL_RATING_INSERT,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_mod_stmt[DB_MOD_INSERT],NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,SQL_RATING_UPDATE,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_mod_stmt[DB_MOD_UPDATE],NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,SQL_RATING_DELETE,-1,SQLITE_PREPARE_PERSISTENT,&edb->rating_delete_stmt            ,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,SQL_PLAYS_INSERT ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_mod_stmt[DB_MOD_INSERT] ,NULL) != SQLITE_OK
+	|| sqlite3_prepare_v3(edb->db,SQL_PLAYS_UPDATE ,-1,SQLITE_PREPARE_PERSISTENT,&edb->plays_mod_stmt[DB_MOD_UPDATE] ,NULL) != SQLITE_OK
 	){
 		//In this case, rating_*_stmt becomes NULL.
 		ERROR("Error preparing statement for database: %s\n",sqlite3_errmsg(edb->db));
@@ -73,8 +81,8 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 
 void db_finish(ext_db* edb){
 	//No-ops if NULL.
-	sqlite3_finalize(edb->id_fetch_stmt);
-	sqlite3_finalize(edb->fetch_stmt);
+	sqlite3_finalize(edb->fetch_by_id_stmt);
+	sqlite3_finalize(edb->fetch_by_path_stmt);
 	sqlite3_finalize(edb->rating_mod_stmt[DB_MOD_INSERT]);
 	sqlite3_finalize(edb->rating_mod_stmt[DB_MOD_UPDATE]);
 	sqlite3_finalize(edb->rating_delete_stmt);
@@ -84,88 +92,61 @@ void db_finish(ext_db* edb){
 	sqlite3_close(edb->db); //db should always be closed even if an error occurred. NULL db is no-op.
 }
 
-void item_tags_set(ddb_playItem_t *item,int rating,int play_count,int play_duration,int skip_count,const unsigned char *first_played,const unsigned char *last_played){
+static void item_tags_set(ddb_playItem_t *item,int rating,int play_count,int play_duration,int skip_count,const unsigned char *first_played,const unsigned char *last_played){
 	item_rating_set(item,rating);
 	item_play_set(item,play_count,play_duration,skip_count,first_played,last_played);
 }
 
-void item_tags_unset(ddb_playItem_t *item){
+static void item_tags_unset(ddb_playItem_t *item){
 	deadbeef->pl_delete_meta(item,":EXTMETAID");
 	item_rating_unset(item);
 	item_play_unset(item);
 }
 
-/**
- * Updates the rating of the given playlist item by fetching it from the database.
- * Must be used inside of an explicit pl_lock/unlock block.
- * @param  item
- * @return 0 if successful.
- */
 int db_item_meta_fetch(ext_db* edb,ddb_playItem_t *item){
 	const char *id = deadbeef->pl_find_meta(item,":EXTMETAID");
-	if(id){
-		sqlite3_bind_text(edb->id_fetch_stmt,1,id,strlen(id),SQLITE_STATIC);
+	sqlite3_stmt *stmt;
 
-		int ret = sqlite3_step(edb->id_fetch_stmt);
-		switch(ret){
-			case SQLITE_ROW: //There is a result.
-				item_tags_set(
-					item,
-					sqlite3_column_type(edb->id_fetch_stmt,0) != SQLITE_NULL? sqlite3_column_int(edb->id_fetch_stmt,0) : RATING_INVALID,
-					sqlite3_column_int(edb->id_fetch_stmt,1),
-					sqlite3_column_int(edb->id_fetch_stmt,2),
-					sqlite3_column_int(edb->id_fetch_stmt,3),
-					sqlite3_column_text(edb->id_fetch_stmt,4),
-					sqlite3_column_text(edb->id_fetch_stmt,5)
-				);
-				break;
-			case SQLITE_DONE: //There are no results.
-				item_tags_unset(item);
-				break;
-			default: //Some kind of error.
-				ERROR("Error when stepping fetch (%i) for #%s: %s\n",ret,id,sqlite3_errmsg(edb->db));
-		}
-		sqlite3_reset(edb->id_fetch_stmt);
+	if(id){
+		stmt = edb->fetch_by_id_stmt;
+
+		sqlite3_bind_text(stmt,1,id,strlen(id),SQLITE_STATIC);
 	}else{
+		stmt = edb->fetch_by_path_stmt;
+
 		const char *uri = deadbeef->pl_find_meta(item,":URI");
-		if(!uri){ERROR("Error finding URI on item.");return 1;}
+		if(!uri){ERROR("Cannot find URI on item.");return 1;}
 		const char *subtrack = deadbeef->pl_find_meta(item,":TRACKNUM");
 
-		sqlite3_bind_text(edb->fetch_stmt,1,uri,strlen(uri),SQLITE_STATIC);
-		sqlite3_bind_int(edb->fetch_stmt,2,subtrack? atoi(subtrack):0);
-
-		int ret = sqlite3_step(edb->fetch_stmt);
-		switch(ret){
-			case SQLITE_ROW: //There is a result.
-				deadbeef->pl_set_meta_int(item,":EXTMETAID",sqlite3_column_int(edb->fetch_stmt,0));
-				item_tags_set(
-					item,
-					sqlite3_column_type(edb->id_fetch_stmt,1) != SQLITE_NULL? sqlite3_column_int(edb->id_fetch_stmt,1) : RATING_INVALID,
-					sqlite3_column_int(edb->fetch_stmt,2),
-					sqlite3_column_int(edb->fetch_stmt,3),
-					sqlite3_column_int(edb->fetch_stmt,4),
-					sqlite3_column_text(edb->fetch_stmt,5),
-					sqlite3_column_text(edb->fetch_stmt,6)
-				);
-				break;
-			case SQLITE_DONE: //There are no results.
-				item_tags_unset(item);
-				break;
-			default: //Some kind of error.
-				ERROR("Error when stepping fetch (%i) for %s: %s\n",ret,uri,sqlite3_errmsg(edb->db));
-		}
-		sqlite3_reset(edb->fetch_stmt);
+		sqlite3_bind_text(stmt,1,uri,strlen(uri),SQLITE_STATIC);
+		sqlite3_bind_int(stmt,2,subtrack? atoi(subtrack):0);
 	}
+
+	int ret = sqlite3_step(stmt);
+	switch(ret){
+		case SQLITE_ROW: //There is a result.
+			if(!id){deadbeef->pl_set_meta_int(item,":EXTMETAID",sqlite3_column_int(stmt,6));}
+			item_tags_set(
+				item,
+				sqlite3_column_type(stmt,0) != SQLITE_NULL? sqlite3_column_int(stmt,0) : RATING_INVALID,
+				sqlite3_column_int(stmt,1),
+				sqlite3_column_int(stmt,2),
+				sqlite3_column_int(stmt,3),
+				sqlite3_column_text(stmt,4),
+				sqlite3_column_text(stmt,5)
+			);
+			break;
+		case SQLITE_DONE: //There are no results.
+			item_tags_unset(item);
+			break;
+		default: //Some kind of error.
+			ERROR("Error when stepping fetch (%i) for #%s (%s): %s\n",ret,id? id : "??",deadbeef->pl_find_meta(item,":URI"),sqlite3_errmsg(edb->db));
+	}
+	sqlite3_reset(stmt);
 
 	return 0;
 }
 
-/**
- * Updates the metadata of all the tracks in the given playlist by fetching them from the database.
- * Must be used inside of explicit pl_lock/unlock block.
- * @param  plt
- * @return 0 if successful.
- */
 int db_playlist_items_meta_fetch(ext_db* edb,ddb_playlist_t *plt){
 	int out = 0;
 	ddb_playItem_t **items;
