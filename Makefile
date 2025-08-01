@@ -1,8 +1,9 @@
 OUT?=ddb_extmeta.so
 
+# TODO: Not sure if the -f* options help
 CC?=gcc
-CFLAGS+=-O3 -Wall -g -fPIC -std=c99 -D_GNU_SOURCE
-LDFLAGS+=-shared
+CFLAGS+=-O3 -Wall -Wextra -Wpedantic -g -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -flto=auto -std=c99 -D_GNU_SOURCE
+LDFLAGS+=-shared -flto
 
 SRC_DIR?=src
 OUT_DIR?=out
@@ -33,8 +34,8 @@ mkdir_out:
 $(OUT_DIR)/$(OUT): $(OBJS)
 	@echo "Linking"
 	@$(call link, $(OBJS))
-	@echo "Stripping"
 	@strip -K ddb_extmeta_load $(OUT_DIR)/$(OUT)
+	@echo "Stripping"
 	@echo "Done!"
 
 $(OUT_DIR)/%.o: $(SRC_DIR)/%.c

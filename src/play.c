@@ -71,14 +71,14 @@ int play_on_disconnect(void){
 }
 
 //Note that this function does not use the audio waveform at all, only the number of frames.
-void play_on_waveform(void *ctx,const ddb_audio_data_t *audio){
+void play_on_waveform(__attribute__ ((unused)) void *ctx,const ddb_audio_data_t *audio){
 	//Add to the number of frames played.
 	//Note that doing it this way can lead to the total frames played being longer than the duration of the song if the song is rewinded, and that is by design. This is attempting to record the total amount of time spent on a song.
 	//TODO: What happens if one would speed up the song though? It does not really matter, but it could be of interest to document the behaviour.
 	data.frames_played+= audio->nframes;
 }
 
-int play_on_message(uint32_t id,uintptr_t ctx,uint32_t p1,uint32_t p2){
+int play_on_message(uint32_t id,uintptr_t ctx,__attribute__ ((unused)) uint32_t p1,__attribute__ ((unused)) uint32_t p2){
 	//TODO: Why are these events sometimes firing multiple times after a song has ended? Especially when there is a next song? At least they seem to be in the correct order. UPDATE: Seems to be a bug. See issue 3180.
 	switch(id){
 		case DB_EV_SONGSTARTED: {

@@ -1,4 +1,5 @@
 import sys
+import re
 
 def c_escape_string(s):
 	escape_map = {
@@ -18,11 +19,14 @@ def c_escape_string(s):
 	        for c in s
 	    ) + '"'
 
+def strip_stuff(s):
+	return re.sub(r'[ \t\n]+',' ',re.sub(r'(?m)[ \t]*--.*\n?','',s))
+
 def process_file(input_path,output_path):
 	with open(input_path,'rb') as f_in:
 		x = f_in.read()
 	with open(output_path,'wb') as f_out:
-		f_out.write(c_escape_string(x.decode('latin-1')).encode('latin-1'))
+		f_out.write(c_escape_string(strip_stuff(x.decode('latin-1'))).encode('latin-1'))
 
 if __name__ == "__main__":
 	process_file(sys.argv[1],sys.argv[2])

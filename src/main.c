@@ -16,10 +16,11 @@ static int fileadded_listener_id = 0; //A valid id is positive as seen in deadbe
  * Handling the event where a file is added to a playlist.
  * Updates the track metadata by fetching it from the database.
  */
-static int on_file_added(ddb_fileadd_data_t *data,void *user_data){
+static int on_file_added(ddb_fileadd_data_t *data,__attribute__ ((unused)) void *user_data){
 	if(data->visibility == 0){
 		deadbeef->pl_lock();
 		db_item_meta_fetch(&edb,data->track);
+		//db_playlist_item_meta_fetch(&edb,data->track,data->plt);
 		deadbeef->pl_unlock();
 	}
 	return 0;
@@ -50,7 +51,7 @@ static int on_stop(void){
 	return 0;
 }
 
-static int on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
+static int on_message(uint32_t id,uintptr_t ctx,uint32_t p1,uint32_t p2){
 	switch(id){
 		//Fetch the metadata for all the tracks in the playlist whenever the current playlist is switched.
 		//TODO: Probably not the most performant way, but are there any better alternatives?
@@ -68,7 +69,7 @@ static int on_message(uint32_t id, uintptr_t ctx, uint32_t p1, uint32_t p2){
 	return play_on_message(id,ctx,p1,p2);
 }
 
-static DB_plugin_action_t *get_actions(DB_playItem_t *it){
+static DB_plugin_action_t *get_actions(__attribute__ ((unused)) DB_playItem_t *it){
 	return &rating_action_list;
 }
 
@@ -94,7 +95,7 @@ DB_misc_t plugin = {
 	.plugin.flags = DDB_PLUGIN_FLAG_LOGGING,
 };
 
-DB_plugin_t *ddb_extmeta_load(DB_functions_t *api){
+__attribute__ ((visibility ("default"))) DB_plugin_t *ddb_extmeta_load(DB_functions_t *api){
 	deadbeef = api;
 	return DB_PLUGIN(&plugin);
 }

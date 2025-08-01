@@ -7,6 +7,7 @@
 #include "main.h"
 #include "rating.h"
 #include "play.h"
+#include "sqlite3_timespec.h"
 
 #define SQL_FETCH_BY_PATH "SELECT \"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\",\"id\" FROM \"Metadata\" WHERE \"path\" = ?1 AND \"sub\" = ?2"
 #define SQL_FETCH_BY_ID   "SELECT \"rating\",\"play_count\",\"play_duration\",\"skip_count\",\"first_played\",\"last_played\"        FROM \"Metadata\" WHERE \"id\" = ?1"
@@ -45,6 +46,11 @@ int db_init(ext_db* edb,const char *sqlite_filepath){
 	edb->rating_mod_stmt[DB_MOD_UPDATE] = NULL;
 	edb->plays_mod_stmt[DB_MOD_INSERT]  = NULL;
 	edb->plays_mod_stmt[DB_MOD_UPDATE]  = NULL;
+
+	if(sqlite3_auto_extension((void(*)(void))sqlite3_timespec_init) != SQLITE_OK){
+		ERROR("Error loading sqlite extension: %s\n",sqlite3_errmsg(edb->db));
+		return 1;
+	}
 
 	//Connect to database.
 	LOG("Opening database at: %s\n",sqlite_filepath);

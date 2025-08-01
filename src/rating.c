@@ -115,26 +115,26 @@ static void rate_item_callback(ddb_playItem_t *item,void* rating){
 	db_item_rating_set(&edb,item,*(int*)rating);
 	item_rating_set(item,*(int*)rating);
 }
-static void unrate_item_callback(ddb_playItem_t *item,void* data){
+static void unrate_item_callback(ddb_playItem_t *item,__attribute__ ((unused)) void* data){
 	db_item_rating_unset(&edb,item);
 	item_rating_unset(item);
 }
 
-static int action_remove_callback(DB_plugin_action_t *action,ddb_action_context_t ctx){return action_foreach_item(ctx,unrate_item_callback,NULL);}
-static int action_rate5_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING5_5; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate4_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING4_5; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate3_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING3_5; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate2_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING2_5; return action_foreach_item(ctx,rate_item_callback,&r);}
-static int action_rate1_callback (DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING1_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_remove_callback(__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){return action_foreach_item(ctx,unrate_item_callback,NULL);}
+static int action_rate5_callback (__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING5_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate4_callback (__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING4_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate3_callback (__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING3_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate2_callback (__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING2_5; return action_foreach_item(ctx,rate_item_callback,&r);}
+static int action_rate1_callback (__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){int r = RATING1_5; return action_foreach_item(ctx,rate_item_callback,&r);}
 
 static int action_rate_global_state = 0; //TODO: An alternative would be nested function on an executable stack
-static void action_rate_scale_set_param(const char *key,const char *value){
+static void action_rate_scale_set_param(__attribute__ ((unused)) const char *key,const char *value){
 	action_rate_global_state = atoi(value); //str_to_uint_shift(value,1);
 }
-static void action_rate_scale_get_param(const char *key,char *value,int len,const char *def){strcpy(value,def);}
-static int action_rate_scale_on_button(int button,void *ctx){return 0;}
+static void action_rate_scale_get_param(__attribute__ ((unused)) const char *key,char *value,__attribute__ ((unused)) int len,const char *def){strcpy(value,def);}
+static int action_rate_scale_on_button(__attribute__ ((unused)) int button,__attribute__ ((unused)) void *ctx){return 0;}
 
-static int action_rate_scale5_callback(DB_plugin_action_t *action,ddb_action_context_t ctx){
+static int action_rate_scale5_callback(__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){
 	//Get the item based on the action.
 	DB_playItem_t *item = action_get_item(ctx);
 	if(!item){return 1;}
@@ -169,7 +169,7 @@ static int action_rate_scale5_callback(DB_plugin_action_t *action,ddb_action_con
 	return 0;
 }
 
-static int action_rate_scale100_callback(DB_plugin_action_t *action,ddb_action_context_t ctx){
+static int action_rate_scale100_callback(__attribute__ ((unused)) DB_plugin_action_t *action,ddb_action_context_t ctx){
 	//Get the item based on the action.
 	DB_playItem_t *item = action_get_item(ctx);
 	if(!item){return 1;}
