@@ -1,8 +1,8 @@
 ddb_extmeta: Metadata stored externally in a sqlite database.
 
-No guarantees. Use at your own risk.
+No guarantees. Use at your own risk. Breaking changes are almost certain when updating.
 
-Made for private use.
+Made for private use only.
 
 
 
